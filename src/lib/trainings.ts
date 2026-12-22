@@ -157,6 +157,18 @@ const rawTrainings: RawTraining[] = [
 			['Tríceps', 4]
 		])
 	},
+	{
+		id: 'peitoral-4',
+		title: 'Tucana',
+		plan: 'peitoral',
+		option: 4,
+		exercises: ex([
+			['Perna', 3],
+			['Peito', 3],
+			['Peito', 3],
+			['Peito', 2]
+		])
+	},
 
 	// ---- Superior
 	{
@@ -222,6 +234,17 @@ const rawTrainings: RawTraining[] = [
 			['Bíceps', 4]
 		])
 	},
+	{
+		id: 'superior-5',
+		title: 'Pavo',
+		plan: 'superior',
+		option: 5,
+		exercises: ex([
+			['Tríceps', 3],
+			['Bíceps', 4],
+			['Tríceps', 3]
+		])
+	},
 
 	// ---- Costa
 	{
@@ -276,6 +299,42 @@ const rawTrainings: RawTraining[] = [
 			['Perna', 3],
 			['Costa', 4],
 			['Bíceps', 4]
+		])
+	},
+	{
+		id: 'costa-5',
+		title: 'Corvus',
+		plan: 'costa',
+		option: 5,
+		exercises: ex([
+			['Perna', 4],
+			['Costa', 5],
+			['Ombro', 4],
+			['Costa', 5]
+		])
+	},
+	{
+		id: 'costa-6',
+		title: 'Dorado',
+		plan: 'costa',
+		option: 6,
+		exercises: ex([
+			['Costa', 3],
+			['Costa', 2],
+			['Costa', 3],
+			['Costa', 4]
+		])
+	},
+	{
+		id: 'costa-7',
+		title: 'Volans',
+		plan: 'costa',
+		option: 7,
+		exercises: ex([
+			['Perna', 3],
+			['Costa', 2],
+			['Ombro', 4],
+			['Costa', 4]
 		])
 	},
 
@@ -375,6 +434,18 @@ const rawTrainings: RawTraining[] = [
 			['Bíceps', 3]
 		])
 	},
+	{
+		id: 'ombro-5',
+		title: 'Ophiuchus',
+		plan: 'ombro',
+		option: 5,
+		exercises: ex([
+			['Perna', 4],
+			['Ombro', 5],
+			['Costa', 4],
+			['Ombro', 5]
+		])
+	},
 
 	// ---- Perna
 	{
@@ -432,6 +503,32 @@ const rawTrainings: RawTraining[] = [
 			['Perna', 4],
 			['Perna', 3],
 			['Bíceps', 3]
+		])
+	},
+	{
+		id: 'perna-5',
+		title: 'Lupus',
+		plan: 'perna',
+		option: 5,
+		exercises: ex([
+			['Perna', 7],
+			['Ombro', 7],
+			['Perna', 4],
+			['Perna', 3],
+			['Ombro', 3]
+		])
+	},
+	{
+		id: 'perna-6',
+		title: 'Vela',
+		plan: 'perna',
+		option: 6,
+		exercises: ex([
+			['Perna', 3],
+			['Peito', 3],
+			['Ombro', 3],
+			['Ombro', 3],
+			['Perna', 4]
 		])
 	}
 ];
