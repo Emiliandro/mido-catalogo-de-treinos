@@ -60,6 +60,7 @@
 		flex-direction: column;
 		gap: 8px;
 		background: var(--surface);
+		border: 1px solid rgba(24, 24, 27, 0.06);
 		border-radius: 18px;
 		padding: 14px;
 		box-shadow: var(--shadow-card);

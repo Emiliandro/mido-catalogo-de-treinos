@@ -7,7 +7,7 @@
 	--coral-5: #ff4252;
 
 	/* Semantic tokens derived from the palette (neutral off-white home theme) */
-	--bg: #f4f4f2;
+	--bg: #f6f6f4;
 	--surface: #ffffff;
 	--primary: var(--coral-1);
 	--primary-dark: color-mix(in srgb, var(--coral-1) 55%, #1f130d);
@@ -34,8 +34,8 @@
 	--radius-pill: 999px;
 
 	/* Shadow */
-	--shadow-card: 0 10px 30px rgba(0, 0, 0, 0.08);
-	--shadow-soft: 0 4px 14px rgba(0, 0, 0, 0.05);
+	--shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 10px 26px rgba(24, 24, 27, 0.06);
+	--shadow-soft: 0 1px 2px rgba(24, 24, 27, 0.04), 0 4px 12px rgba(24, 24, 27, 0.05);
 
 	/* Layout */
 	--shell-max: 480px;
