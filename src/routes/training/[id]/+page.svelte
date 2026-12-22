@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import type { PageProps } from './$types';
 	import Icon from '../../../components/Icon.svelte';
@@ -21,11 +22,72 @@
 	let restDuration = $state<number>(60);
 	let restRemaining = $state(0);
 	let restTimer: ReturnType<typeof setInterval> | undefined;
+	let restPicker = $state<HTMLDivElement>();
+	let restScrollFrame: number | undefined;
 	const restRunning = $derived(restRemaining > 0);
 	const restPct = $derived(restDuration ? (restRemaining / restDuration) * 100 : 0);
 	const restLabel = $derived(
 		`${Math.floor(restRemaining / 60)}:${String(restRemaining % 60).padStart(2, '0')}`
 	);
+
+	/** Horizontal position of an option's center in the picker's scrollable content. */
+	function restOptionCenter(option: HTMLElement) {
+		if (!restPicker) return 0;
+		const optionRect = option.getBoundingClientRect();
+		const pickerRect = restPicker.getBoundingClientRect();
+		return optionRect.left - pickerRect.left + restPicker.scrollLeft + optionRect.width / 2;
+	}
+
+	function scrollRestTo(seconds: number, behavior: ScrollBehavior = 'smooth') {
+		if (!restPicker) return;
+		const index = restOptions.findIndex((option) => option === seconds);
+		const option = restPicker.querySelectorAll<HTMLElement>('.rest-option')[index];
+		if (!option) return;
+		restPicker.scrollTo({
+			left: restOptionCenter(option) - restPicker.clientWidth / 2,
+			behavior
+		});
+	}
+
+	function selectRestOption(seconds: number) {
+		if (restDuration !== seconds) {
+			restDuration = seconds;
+			if (restRunning) startRestTimer();
+		}
+		scrollRestTo(seconds);
+	}
+
+	/** Picks whichever option is closest to the center as the user scrolls. */
+	function syncRestFromScroll() {
+		if (!restPicker) return;
+		const center = restPicker.scrollLeft + restPicker.clientWidth / 2;
+		let closestIndex = 0;
+		let closestDistance = Infinity;
+		restPicker.querySelectorAll<HTMLElement>('.rest-option').forEach((option, index) => {
+			const distance = Math.abs(restOptionCenter(option) - center);
+			if (distance < closestDistance) {
+				closestDistance = distance;
+				closestIndex = index;
+			}
+		});
+		const seconds = restOptions[closestIndex];
+		if (seconds !== undefined && seconds !== restDuration) {
+			restDuration = seconds;
+			if (restRunning) startRestTimer();
+		}
+	}
+
+	function handleRestScroll() {
+		if (restScrollFrame !== undefined) cancelAnimationFrame(restScrollFrame);
+		restScrollFrame = requestAnimationFrame(() => {
+			restScrollFrame = undefined;
+			syncRestFromScroll();
+		});
+	}
+
+	onMount(() => {
+		scrollRestTo(restDuration, 'auto');
+	});
 
 	function stopRestTimer() {
 		if (restTimer !== undefined) {
@@ -64,6 +126,17 @@
 		doneSets[exerciseIndex] = Math.max(0, doneSets[exerciseIndex] - 1);
 	}
 
+	/** Jump straight to a set count when tapping a progress segment. */
+	function setExerciseSets(exerciseIndex: number, count: number) {
+		const before = doneSets[exerciseIndex];
+		const max = training.exercises[exerciseIndex].sets;
+		const next = Math.max(0, Math.min(max, count));
+		if (next === before) return;
+		const totalBefore = setsDone;
+		doneSets[exerciseIndex] = next;
+		if (next > before && totalBefore - before + next < totalSets) startRestTimer();
+	}
+
 	function resetChecklist() {
 		doneSets = training.exercises.map(() => 0);
 		cancelRestTimer();
@@ -75,7 +148,12 @@
 		document.querySelector<HTMLButtonElement>('.stepper-btn.plus')?.focus({ preventScroll: true });
 	}
 
-	$effect(() => () => stopRestTimer());
+	$effect(
+		() => () => {
+			stopRestTimer();
+			if (restScrollFrame !== undefined) cancelAnimationFrame(restScrollFrame);
+		}
+	);
 
 	/** Applies the difficulty palette to the whole app while this training is open. */
 	$effect(() => {
@@ -193,18 +271,25 @@
 						<div class="rest-fill" style:width={`${restPct}%`}></div>
 					</div>
 				{/if}
-				<div class="rest-options" role="group" aria-label="Duração do descanso">
-					{#each restOptions as seconds}
-						<button
-							type="button"
-							class="rest-chip {restDuration === seconds ? 'on' : ''}"
-							aria-pressed={restDuration === seconds}
-							onclick={() => {
-								restDuration = seconds;
-								if (restRunning) startRestTimer();
-							}}>{seconds}s</button
+				<div class="rest-controls">
+					<div class="rest-picker-wrap">
+						<div
+							class="rest-picker"
+							role="group"
+							aria-label="Duração do descanso — role para escolher"
+							bind:this={restPicker}
+							onscroll={handleRestScroll}
 						>
-					{/each}
+							{#each restOptions as seconds}
+								<button
+									type="button"
+									class="rest-option {restDuration === seconds ? 'on' : ''}"
+									aria-pressed={restDuration === seconds}
+									onclick={() => selectRestOption(seconds)}>{seconds}s</button
+								>
+							{/each}
+						</div>
+					</div>
 					{#if restRunning}
 						<button type="button" class="rest-cancel" onclick={cancelRestTimer}>Cancelar</button>
 					{/if}
@@ -218,12 +303,29 @@
 					<li class="exercise-item {isDone ? 'done' : ''}">
 						<div class="exercise-row">
 							<div class="exercise-body">
-								<span class="exercise-name">{exercise.muscle}</span>
-								<div class="set-dots" aria-hidden="true">
+								<div class="exercise-heading">
+									<span class="exercise-index" aria-hidden="true"
+										>{String(i + 1).padStart(2, '0')}</span
+									>
+									<span class="exercise-name">{exercise.muscle}</span>
+									{#if isDone}
+										<span class="done-badge">
+											<Icon name="check" size={11} strokeWidth={3} /> Feito
+										</span>
+									{/if}
+								</div>
+								<div class="set-progress" aria-label={`Séries de ${exercise.muscle}`}>
 									{#each Array.from({ length: exercise.sets }) as _, s}
-										<span class="set-dot {s < completed ? 'on' : ''}"></span>
+										<button
+											type="button"
+											class="set-segment {s < completed ? 'on' : ''}"
+											aria-label={`Marcar ${s + 1} de ${exercise.sets} séries de ${exercise.muscle}`}
+											aria-pressed={s < completed}
+											onclick={() => setExerciseSets(i, s + 1)}
+										></button>
 									{/each}
 								</div>
+								<span class="exercise-meta">{completed} de {exercise.sets} séries</span>
 							</div>
 							<div class="stepper" role="group" aria-label={`Séries de ${exercise.muscle}`}>
 								<button
@@ -236,16 +338,18 @@
 									<Icon name="minus" size={16} strokeWidth={3} />
 								</button>
 								<span class="set-count" aria-label="{completed} de {exercise.sets} séries concluídas"
-									>{completed}/{exercise.sets}</span
+									>{completed}<small>/{exercise.sets}</small></span
 								>
 								<button
 									type="button"
 									class="stepper-btn plus {isDone ? 'on' : ''}"
-									aria-label={`Concluir uma série de ${exercise.muscle}`}
+									aria-label={isDone
+										? `${exercise.muscle} completo`
+										: `Concluir uma série de ${exercise.muscle}`}
 									disabled={isDone}
 									onclick={() => addSet(i)}
 								>
-									<Icon name="plus" size={16} strokeWidth={3} />
+									<Icon name={isDone ? 'check' : 'plus'} size={16} strokeWidth={3} />
 								</button>
 							</div>
 						</div>
@@ -627,42 +731,94 @@
 		transition: width 1s linear;
 	}
 
-	.rest-options {
+	/* Horizontal scroll picker for the rest duration */
+	.rest-controls {
 		display: flex;
-		flex-wrap: wrap;
+		align-items: center;
 		gap: 8px;
 	}
 
-	.rest-chip {
+	.rest-picker-wrap {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	.rest-picker-wrap::before,
+	.rest-picker-wrap::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 28px;
+		pointer-events: none;
+		z-index: 1;
+	}
+
+	.rest-picker-wrap::before {
+		left: 0;
+		background: linear-gradient(90deg, var(--surface), transparent);
+	}
+
+	.rest-picker-wrap::after {
+		right: 0;
+		background: linear-gradient(270deg, var(--surface), transparent);
+	}
+
+	.rest-picker {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		overflow-x: auto;
+		scroll-snap-type: x mandatory;
+		overscroll-behavior-x: contain;
+		scrollbar-width: none;
+		-webkit-overflow-scrolling: touch;
+		padding: 4px calc(50% - 36px);
+	}
+
+	.rest-picker::-webkit-scrollbar {
+		display: none;
+	}
+
+	.rest-option {
 		appearance: none;
 		cursor: pointer;
-		padding: 8px 16px;
-		border-radius: var(--radius-pill);
-		border: 1px solid var(--border);
-		background: var(--bg);
+		flex: 0 0 72px;
+		height: 44px;
+		padding: 0;
+		border: none;
+		border-radius: 12px;
+		background: transparent;
 		color: var(--muted);
-		font-size: 13px;
+		font-size: 15px;
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;
-		transition: all 0.15s ease;
+		scroll-snap-align: center;
+		scroll-snap-stop: always;
+		transition:
+			background 0.15s ease,
+			color 0.15s ease,
+			transform 0.15s ease;
 	}
 
-	.rest-chip:focus-visible {
+	.rest-option.on {
+		background: var(--primary);
+		color: #2b160f;
+		box-shadow: var(--shadow-soft);
+	}
+
+	.rest-option:focus-visible {
 		outline: 2px solid var(--primary-dark);
 		outline-offset: 2px;
-	}
-
-	.rest-chip.on {
-		background: var(--primary);
-		border-color: var(--primary);
-		color: #2b160f;
 	}
 
 	.rest-cancel {
 		appearance: none;
 		cursor: pointer;
-		margin-left: auto;
-		padding: 8px 14px;
+		flex-shrink: 0;
+		padding: 8px 12px;
 		border-radius: var(--radius-pill);
 		border: 1px solid var(--border);
 		background: transparent;
@@ -681,27 +837,40 @@
 		margin: 0;
 		padding: 0;
 		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-columns: minmax(0, 1fr);
 		gap: 10px;
 	}
 
-	/* Narrow cards: stack the stepper below the name so it stays tappable */
-	@media (max-width: 600px) {
-		.exercise-row {
-			flex-wrap: wrap;
-		}
-
-		.stepper {
-			margin-left: auto;
-		}
-	}
-
 	.exercise-item {
+		position: relative;
+		overflow: hidden;
 		background: var(--surface);
-		border: 1px solid transparent;
+		border: 1px solid var(--border);
 		border-radius: 16px;
 		box-shadow: var(--shadow-soft);
-		transition: background 0.2s ease, border-color 0.2s ease;
+		transition:
+			background 0.2s ease,
+			border-color 0.2s ease,
+			box-shadow 0.2s ease;
+	}
+
+	/* Colored left accent rail */
+	.exercise-item::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		width: 4px;
+		background: var(--primary);
+		opacity: 0.55;
+		transition:
+			background 0.2s ease,
+			opacity 0.2s ease;
+	}
+
+	.exercise-item:hover {
+		box-shadow: var(--shadow-card);
 	}
 
 	.exercise-item.done {
@@ -709,18 +878,129 @@
 		border-color: color-mix(in srgb, var(--coral-3) 40%, #ffffff);
 	}
 
+	.exercise-item.done::before {
+		background: var(--green);
+		opacity: 1;
+	}
+
 	.exercise-row {
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 14px 16px;
+		padding: 14px 16px 14px 18px;
+	}
+
+	.exercise-body {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.exercise-heading {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 7px;
+		min-width: 0;
+	}
+
+	.exercise-index {
+		padding: 2px 5px;
+		border-radius: 6px;
+		background: var(--primary-light);
+		color: var(--primary-dark);
+		font-size: 10px;
+		font-weight: 800;
+		line-height: 1.2;
+		letter-spacing: 0.04em;
+	}
+
+	.exercise-item.done .exercise-index {
+		background: color-mix(in srgb, var(--coral-3) 24%, #ffffff);
+		color: var(--green-dark);
+	}
+
+	.exercise-name {
+		font-size: 15px;
+		font-weight: 700;
+		color: var(--text);
+		letter-spacing: -0.01em;
+	}
+
+	.exercise-item.done .exercise-name {
+		color: var(--muted);
+	}
+
+	.done-badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		padding: 2px 6px;
+		border-radius: var(--radius-pill);
+		background: color-mix(in srgb, var(--coral-3) 25%, #ffffff);
+		color: var(--green-dark);
+		font-size: 9px;
+		font-weight: 800;
+		line-height: 1.3;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+	}
+
+	/* Interactive segmented progress: tap a segment to jump to that set */
+	.set-progress {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.set-segment {
+		appearance: none;
+		flex: 1 1 0;
+		min-width: 8px;
+		max-width: 34px;
+		height: 8px;
+		padding: 0;
+		border: none;
+		border-radius: var(--radius-pill);
+		background: var(--primary-light);
+		box-shadow: inset 0 0 0 1px var(--border);
+		cursor: pointer;
+		transition:
+			background 0.18s ease,
+			transform 0.15s ease,
+			box-shadow 0.18s ease;
+	}
+
+	.set-segment:hover {
+		transform: scaleY(1.4);
+	}
+
+	.set-segment.on {
+		background: var(--green);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--coral-3) 60%, #0d1f13);
+	}
+
+	.set-segment:focus-visible {
+		outline: 2px solid var(--primary-dark);
+		outline-offset: 2px;
+	}
+
+	.exercise-meta {
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	/* Stepper: '−' undoes a set, '+' marks one more set as done */
 	.stepper {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 6px;
 		flex-shrink: 0;
 	}
 
@@ -731,12 +1011,17 @@
 		width: 36px;
 		height: 36px;
 		border-radius: 50%;
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		background: var(--surface);
 		color: var(--primary-dark);
 		display: grid;
 		place-items: center;
 		transition: all 0.15s ease;
+	}
+
+	.stepper-btn:hover:not(:disabled) {
+		background: var(--primary-light);
+		border-color: var(--primary);
 	}
 
 	.stepper-btn:active:not(:disabled) {
@@ -755,64 +1040,47 @@
 
 	.stepper-btn.plus {
 		border-color: var(--primary);
-		background: var(--primary-light);
+		background: var(--primary);
+		color: #2b160f;
+		box-shadow: 0 4px 12px color-mix(in srgb, var(--coral-1) 28%, transparent);
 	}
 
-	.stepper-btn.plus.on {
-		background: var(--green);
+	.stepper-btn.plus:hover:not(:disabled) {
+		border-color: var(--primary-dark);
+		background: var(--primary-dark);
+		color: #fff;
+	}
+
+	.stepper-btn.plus.on,
+	.stepper-btn.plus.on:hover:not(:disabled) {
 		border-color: var(--green);
+		background: var(--green);
 		color: #0f2e18;
+		box-shadow: none;
 		opacity: 1;
 	}
 
-	.exercise-body {
-		flex: 1;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 7px;
-	}
-
-	.exercise-name {
-		font-size: 15px;
-		font-weight: 600;
+	.set-count {
+		min-width: 38px;
+		text-align: center;
+		font-size: 14px;
+		font-weight: 800;
 		color: var(--text);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
 	}
 
-	.exercise-item.done .exercise-name {
-		text-decoration: line-through;
+	.set-count small {
+		font-size: 11px;
+		font-weight: 700;
 		color: var(--muted);
 	}
 
-	/* Read-only dots showing how many sets are done */
-	.set-dots {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-
-	.set-dot {
-		width: 16px;
-		height: 16px;
-		border-radius: 50%;
-		background: var(--primary-light);
-		border: 1px solid var(--border);
-		transition: background 0.15s ease, border-color 0.15s ease;
-	}
-
-	.set-dot.on {
-		background: var(--green);
-		border-color: var(--green);
-	}
-
-	.set-count {
-		min-width: 34px;
-		text-align: center;
-		font-size: 13px;
-		font-weight: 700;
-		color: var(--text);
-		white-space: nowrap;
+	/* Two columns only when the content shell is wide enough (same 960px breakpoint as the layout) */
+	@media (min-width: 960px) {
+		.exercise-list {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
 
 	.complete-note {
