@@ -15,11 +15,11 @@
 
 	const filtered = $derived(trainingsByCategory(activeCategory));
 
-	// Group trainings into 4-row x 2-column pages (8 cards each) for the horizontal scroller
+	// Group trainings into 2-row x 2-column pages (4 cards each) for the horizontal scroller
 	const slides = $derived.by(() => {
 		const pages: Training[][] = [];
-		for (let i = 0; i < filtered.length; i += 8) {
-			pages.push(filtered.slice(i, i + 8));
+		for (let i = 0; i < filtered.length; i += 4) {
+			pages.push(filtered.slice(i, i + 4));
 		}
 		return pages;
 	});
@@ -115,6 +115,9 @@
 		min-height: 100dvh;
 		display: flex;
 		flex-direction: column;
+		background:
+			radial-gradient(900px 420px at 50% -120px, #ffffff 0%, rgba(255, 255, 255, 0) 70%),
+			var(--bg);
 	}
 
 	/* Slim coral accent bar */
@@ -175,6 +178,7 @@
 		align-items: flex-start;
 		gap: 8px;
 		background: var(--surface);
+		border: 1px solid rgba(24, 24, 27, 0.06);
 		border-radius: 14px;
 		padding: 12px;
 		color: inherit;
@@ -302,7 +306,7 @@
 		color: #2b160f;
 	}
 
-	/* Training scroller: horizontal slides, each a 4-row x 2-column grid */
+	/* Training scroller: horizontal slides, each a 2x2 grid */
 	.training-scroller {
 		display: flex;
 		gap: 12px;
@@ -322,7 +326,7 @@
 		scroll-snap-align: start;
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		grid-template-rows: repeat(4, minmax(0, 1fr));
+		grid-template-rows: repeat(2, minmax(0, 1fr));
 		gap: 12px;
 	}
 
