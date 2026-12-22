@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import type { PageProps } from './$types';
 	import Icon from '../../../components/Icon.svelte';
-	import { planLabels } from '#lib/trainings';
+	import { difficultyLabels, planLabels } from '#lib/trainings';
 
 	let { data }: PageProps = $props();
 
@@ -17,7 +17,7 @@
 	const progressPct = $derived(totalSets ? (setsDone / totalSets) * 100 : 0);
 	const allDone = $derived(totalSets > 0 && setsDone === totalSets);
 
-	const restOptions = [30, 45, 60, 90] as const;
+	const restOptions = [15, 30, 45, 60, 90] as const;
 	let restDuration = $state<number>(60);
 	let restRemaining = $state(0);
 	let restTimer: ReturnType<typeof setInterval> | undefined;
@@ -76,13 +76,22 @@
 	}
 
 	$effect(() => () => stopRestTimer());
+
+	/** Applies the difficulty palette to the whole app while this training is open. */
+	$effect(() => {
+		const root = document.documentElement;
+		root.dataset.difficulty = training.difficulty;
+		return () => {
+			delete root.dataset.difficulty;
+		};
+	});
 </script>
 
 <svelte:head>
 	<title>{training.title} · {planLabels[training.plan]} {training.option} — App de Treino</title>
 </svelte:head>
 
-<div class="page">
+<div class="page" data-difficulty={training.difficulty}>
 	<div class="accent-bar" aria-hidden="true"></div>
 	<header class="top-bar">
 		<a class="back-btn" href={resolve('/')} aria-label="Voltar ao catálogo">
@@ -95,11 +104,12 @@
 	<div class="page-content">
 		<section class="hero-card">
 			<div class="hero-top">
-				<div class="hero-icon {training.plan}">
+				<div class="hero-icon {training.difficulty}">
 					<Icon name="dumbbell" size={26} />
 				</div>
 				<div class="badges">
 					<span class="category-badge">{planLabels[training.plan]}</span>
+					<span class="difficulty-badge">{difficultyLabels[training.difficulty]}</span>
 				</div>
 			</div>
 
@@ -262,7 +272,7 @@
 	/* Slim yellow accent bar, same as the home page */
 	.accent-bar {
 		height: 4px;
-		background: #ffd43b;
+		background: var(--primary);
 		flex-shrink: 0;
 	}
 
@@ -339,27 +349,19 @@
 		flex-shrink: 0;
 	}
 
-	.hero-icon.full-body,
-	.hero-icon.ppl {
-		background: var(--primary-light);
-		color: #a67c00;
-	}
-
-	.hero-icon.peitoral,
-	.hero-icon.perna {
-		background: var(--red-light);
-		color: #be123c;
-	}
-
-	.hero-icon.superior,
-	.hero-icon.ombro {
+	.hero-icon.iniciante {
 		background: var(--green-light);
-		color: #15803d;
+		color: var(--green-dark);
 	}
 
-	.hero-icon.costa {
+	.hero-icon.intermediario {
 		background: var(--yellow-light);
-		color: #a16207;
+		color: var(--yellow-dark);
+	}
+
+	.hero-icon.avancado {
+		background: var(--red-light);
+		color: var(--red-dark);
 	}
 
 	.badges {
@@ -377,7 +379,18 @@
 		padding: 4px 9px;
 		border-radius: var(--radius-pill);
 		background: var(--primary-light);
-		color: #5c4300;
+		color: var(--primary-dark);
+	}
+
+	.difficulty-badge {
+		font-size: 10px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		padding: 4px 9px;
+		border-radius: var(--radius-pill);
+		background: var(--primary-dark);
+		color: #fff;
 	}
 
 	.hero-title {
@@ -445,7 +458,7 @@
 		padding: 5px 11px;
 		border-radius: var(--radius-pill);
 		background: var(--primary-light);
-		color: #5c4300;
+		color: var(--primary-dark);
 	}
 
 	.start-btn {
@@ -459,16 +472,17 @@
 		border: none;
 		border-radius: var(--radius-pill);
 		background: var(--primary);
-		color: #fff;
+		color: #2b160f;
 		font-size: 15px;
 		font-weight: 700;
 		cursor: pointer;
 		box-shadow: var(--shadow-soft);
-		transition: transform 0.15s ease, background 0.15s ease;
+		transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
 	}
 
 	.start-btn:hover {
 		background: var(--primary-dark);
+		color: #fff;
 	}
 
 	.start-btn:active {
@@ -534,7 +548,7 @@
 	.progress-pct {
 		font-size: 18px;
 		font-weight: 700;
-		color: var(--green);
+		color: var(--green-dark);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -641,7 +655,7 @@
 	.rest-chip.on {
 		background: var(--primary);
 		border-color: var(--primary);
-		color: #fff;
+		color: #2b160f;
 	}
 
 	.rest-cancel {
@@ -691,8 +705,8 @@
 	}
 
 	.exercise-item.done {
-		background: linear-gradient(135deg, #f3fcf4 0%, var(--green-light) 100%);
-		border-color: #bbe7c8;
+		background: linear-gradient(135deg, var(--surface) 0%, var(--green-light) 100%);
+		border-color: color-mix(in srgb, var(--coral-3) 40%, #ffffff);
 	}
 
 	.exercise-row {
@@ -717,7 +731,7 @@
 		width: 36px;
 		height: 36px;
 		border-radius: 50%;
-		border: 2px solid #e2d3ac;
+		border: 2px solid var(--border);
 		background: var(--surface);
 		color: var(--primary-dark);
 		display: grid;
@@ -747,7 +761,7 @@
 	.stepper-btn.plus.on {
 		background: var(--green);
 		border-color: var(--green);
-		color: #fff;
+		color: #0f2e18;
 		opacity: 1;
 	}
 
@@ -783,7 +797,7 @@
 		height: 16px;
 		border-radius: 50%;
 		background: var(--primary-light);
-		border: 1px solid #e8cf87;
+		border: 1px solid var(--border);
 		transition: background 0.15s ease, border-color 0.15s ease;
 	}
 
@@ -807,7 +821,7 @@
 		text-align: center;
 		font-size: 13px;
 		font-weight: 600;
-		color: #15803d;
+		color: var(--green-dark);
 		background: var(--green-light);
 		border-radius: 14px;
 	}

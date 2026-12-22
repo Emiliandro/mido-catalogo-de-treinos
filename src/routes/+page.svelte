@@ -24,8 +24,8 @@
 		return pages;
 	});
 
-	// This week focus: a Push / Pull / Legs split from the PPL plan
-	const weekFocusIds = ['ppl-1', 'ppl-2', 'ppl-3'];
+	// This week focus: a Push / Pull / Legs split from the PPL plan, plus a Full Body session
+	const weekFocusIds = ['ppl-1', 'ppl-2', 'ppl-3', 'full-body-1'];
 	const weekFocus = weekFocusIds
 		.map((id) => trainings.find((t) => t.id === id))
 		.filter((t): t is Training => Boolean(t));
@@ -56,7 +56,9 @@
 			<div class="week-list">
 				{#each weekFocus as training (training.id)}
 					<a class="week-item" href={resolve('/training/[id]', { id: training.id })}>
-						<span class="week-icon"><Icon name="dumbbell" size={18} /></span>
+						<span class="week-icon {training.difficulty}"
+							><Icon name="dumbbell" size={18} /></span
+						>
 						<span class="week-text">
 							<span class="week-title">{training.title}</span>
 							<span class="week-pattern">{focusLabel(training)}</span>
@@ -115,10 +117,10 @@
 		flex-direction: column;
 	}
 
-	/* Slim yellow accent bar */
+	/* Slim coral accent bar */
 	.page-header {
 		height: 4px;
-		background: #ffd43b;
+		background: var(--primary);
 		flex-shrink: 0;
 	}
 
@@ -145,7 +147,7 @@
 
 	/* Promo banner */
 	.promo {
-		background: linear-gradient(135deg, #f4bd1e 0%, #ffd45c 100%);
+		background: linear-gradient(135deg, var(--coral-1) 0%, var(--coral-2) 100%);
 		border-radius: var(--radius-card);
 		padding: 22px;
 		margin-bottom: 26px;
@@ -156,14 +158,14 @@
 		margin: 0 0 14px;
 		font-size: 20px;
 		font-weight: 600;
-		color: #2d2300;
+		color: #2b160f;
 		letter-spacing: -0.01em;
 	}
 
-	/* This week focus: one row, three columns */
+	/* This week focus: 2x2 grid (four trainings) */
 	.week-list {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 10px;
 	}
 
@@ -185,7 +187,7 @@
 	}
 
 	.week-item:focus-visible {
-		outline: 2px solid #2d2300;
+		outline: 2px solid #2b160f;
 		outline-offset: 2px;
 	}
 
@@ -196,8 +198,21 @@
 		display: grid;
 		place-items: center;
 		border-radius: 10px;
-		background: var(--primary-light);
-		color: #a67c00;
+	}
+
+	.week-icon.iniciante {
+		background: var(--green-light);
+		color: var(--green-dark);
+	}
+
+	.week-icon.intermediario {
+		background: var(--yellow-light);
+		color: var(--yellow-dark);
+	}
+
+	.week-icon.avancado {
+		background: var(--red-light);
+		color: var(--red-dark);
 	}
 
 	.week-text {
@@ -219,7 +234,7 @@
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		color: #a16207;
+		color: var(--primary-dark);
 	}
 
 	.week-meta {
@@ -284,7 +299,7 @@
 	.category-chip.active {
 		background: var(--primary);
 		border-color: var(--primary);
-		color: #2d2300;
+		color: #2b160f;
 	}
 
 	/* Training scroller: horizontal slides, each a 4-row x 2-column grid */

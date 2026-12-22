@@ -12,7 +12,7 @@
 <a class="card-link" href={resolve('/training/[id]', { id: training.id })}>
 	<article class="card">
 		<div class="card-top">
-			<div class="card-icon {training.plan}">
+			<div class="card-icon {training.difficulty}">
 				<Icon name="dumbbell" size={20} />
 			</div>
 			<span class="option-pill">{planLabels[training.plan]}</span>
@@ -84,27 +84,19 @@
 		line-height: 1;
 	}
 
-	.card-icon.full-body,
-	.card-icon.ppl {
-		background: var(--primary-light);
-		color: #a67c00;
-	}
-
-	.card-icon.peitoral,
-	.card-icon.perna {
-		background: var(--red-light);
-		color: #be123c;
-	}
-
-	.card-icon.superior,
-	.card-icon.ombro {
+	.card-icon.iniciante {
 		background: var(--green-light);
-		color: #15803d;
+		color: var(--green-dark);
 	}
 
-	.card-icon.costa {
+	.card-icon.intermediario {
 		background: var(--yellow-light);
-		color: #a16207;
+		color: var(--yellow-dark);
+	}
+
+	.card-icon.avancado {
+		background: var(--red-light);
+		color: var(--red-dark);
 	}
 
 	.card-title {
@@ -124,8 +116,8 @@
 		letter-spacing: 0.04em;
 		padding: 3px 7px;
 		border-radius: var(--radius-pill);
-		background: var(--yellow-light);
-		color: #a16207;
+		background: var(--blue-light);
+		color: var(--blue-dark);
 	}
 
 	.card-desc {
@@ -171,17 +163,17 @@
 
 	.difficulty.iniciante {
 		background: var(--green-light);
-		color: #15803d;
+		color: var(--green-dark);
 	}
 
 	.difficulty.intermediario {
-		background: var(--primary-light);
-		color: #5c4300;
+		background: var(--yellow-light);
+		color: var(--yellow-dark);
 	}
 
 	.difficulty.avancado {
 		background: var(--red-light);
-		color: #be123c;
+		color: var(--red-dark);
 	}
 
 	/* Wide screens: cells are roomier, scale the card up a touch */

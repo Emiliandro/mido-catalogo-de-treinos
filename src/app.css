@@ -1,19 +1,32 @@
 :root {
-	/* Palette (warm yellow theme) */
-	--bg: #fdf6e3;
+	/* Source palette */
+	--coral-1: #ff7f50;
+	--coral-2: #ffb75c;
+	--coral-3: #69ff8c;
+	--coral-4: #36baff;
+	--coral-5: #ff4252;
+
+	/* Semantic tokens derived from the palette (neutral off-white home theme) */
+	--bg: #f4f4f2;
 	--surface: #ffffff;
-	--primary: #f2b705;
-	--primary-dark: #a67c00;
-	--primary-light: #fdf0c4;
-	--yellow: #ffc93c;
-	--yellow-light: #fff3d1;
-	--green: #22c55e;
-	--green-light: #dcfce7;
-	--red: #ef4444;
-	--red-light: #ffe4e6;
-	--text: #2b2418;
-	--muted: #8a7a5e;
-	--border: #f0e6cf;
+	--primary: var(--coral-1);
+	--primary-dark: color-mix(in srgb, var(--coral-1) 55%, #1f130d);
+	--primary-light: color-mix(in srgb, var(--coral-1) 18%, #ffffff);
+	--yellow: var(--coral-2);
+	--yellow-dark: color-mix(in srgb, var(--coral-2) 45%, #2a1c08);
+	--yellow-light: color-mix(in srgb, var(--coral-2) 22%, #ffffff);
+	--green: var(--coral-3);
+	--green-dark: color-mix(in srgb, var(--coral-3) 42%, #0d1f13);
+	--green-light: color-mix(in srgb, var(--coral-3) 20%, #ffffff);
+	--red: var(--coral-5);
+	--red-dark: color-mix(in srgb, var(--coral-5) 55%, #1f0d10);
+	--red-light: color-mix(in srgb, var(--coral-5) 16%, #ffffff);
+	--blue: var(--coral-4);
+	--blue-dark: color-mix(in srgb, var(--coral-4) 55%, #0d1a24);
+	--blue-light: color-mix(in srgb, var(--coral-4) 16%, #ffffff);
+	--text: #27272a;
+	--muted: #71717a;
+	--border: #e4e4e7;
 
 	/* Shape */
 	--radius-card: 20px;
@@ -21,12 +34,52 @@
 	--radius-pill: 999px;
 
 	/* Shadow */
-	--shadow-card: 0 10px 30px rgba(180, 140, 20, 0.12);
-	--shadow-soft: 0 4px 14px rgba(60, 45, 0, 0.06);
+	--shadow-card: 0 10px 30px rgba(0, 0, 0, 0.08);
+	--shadow-soft: 0 4px 14px rgba(0, 0, 0, 0.05);
 
 	/* Layout */
 	--shell-max: 480px;
 	--nav-height: 68px;
+}
+
+/* Difficulty themes — applied while viewing a training */
+[data-difficulty='iniciante'] {
+	--bg: color-mix(in srgb, var(--coral-3) 7%, #f4f4f2);
+	--surface: #ffffff;
+	--primary: var(--coral-3);
+	--primary-dark: var(--green-dark);
+	--primary-light: var(--green-light);
+	--text: #14281c;
+	--muted: #4d6b57;
+	--border: color-mix(in srgb, var(--coral-3) 24%, #e4e4e7);
+	--shadow-card: 0 10px 30px rgba(43, 160, 86, 0.14);
+	--shadow-soft: 0 4px 14px rgba(20, 60, 35, 0.07);
+}
+
+[data-difficulty='intermediario'] {
+	--bg: color-mix(in srgb, var(--coral-2) 7%, #f4f4f2);
+	--surface: #ffffff;
+	--primary: var(--coral-2);
+	--primary-dark: var(--yellow-dark);
+	--primary-light: var(--yellow-light);
+	--text: #2b2418;
+	--muted: #7a6a55;
+	--border: color-mix(in srgb, var(--coral-2) 24%, #e4e4e7);
+	--shadow-card: 0 10px 30px rgba(180, 130, 40, 0.14);
+	--shadow-soft: 0 4px 14px rgba(60, 45, 0, 0.07);
+}
+
+[data-difficulty='avancado'] {
+	--bg: color-mix(in srgb, var(--coral-5) 6%, #f4f4f2);
+	--surface: #ffffff;
+	--primary: var(--coral-5);
+	--primary-dark: var(--red-dark);
+	--primary-light: var(--red-light);
+	--text: #2b1618;
+	--muted: #8a5c61;
+	--border: color-mix(in srgb, var(--coral-5) 22%, #e4e4e7);
+	--shadow-card: 0 10px 30px rgba(190, 35, 55, 0.14);
+	--shadow-soft: 0 4px 14px rgba(80, 20, 25, 0.07);
 }
 
 * {
