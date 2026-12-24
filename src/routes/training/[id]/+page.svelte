@@ -23,12 +23,17 @@
 	let restRemaining = $state(0);
 	let restTimer: ReturnType<typeof setInterval> | undefined;
 	let restPicker = $state<HTMLDivElement>();
+	let restCard = $state<HTMLElement>();
 	let restScrollFrame: number | undefined;
 	const restRunning = $derived(restRemaining > 0);
 	const restPct = $derived(restDuration ? (restRemaining / restDuration) * 100 : 0);
 	const restLabel = $derived(
 		`${Math.floor(restRemaining / 60)}:${String(restRemaining % 60).padStart(2, '0')}`
 	);
+
+	/** Whether the main rest card is currently on screen; the floating timer covers it otherwise. */
+	let restCardVisible = $state(true);
+	const showFloatingTimer = $derived(restRunning && !restCardVisible);
 
 	/** Horizontal position of an option's center in the picker's scrollable content. */
 	function restOptionCenter(option: HTMLElement) {
@@ -87,6 +92,16 @@
 
 	onMount(() => {
 		scrollRestTo(restDuration, 'auto');
+
+		if (!restCard) return;
+		const observer = new IntersectionObserver(
+			([entry]) => {
+				restCardVisible = entry.isIntersecting;
+			},
+			{ threshold: 0.01 }
+		);
+		observer.observe(restCard);
+		return () => observer.disconnect();
 	});
 
 	function stopRestTimer() {
@@ -179,7 +194,7 @@
 		<span class="top-spacer" aria-hidden="true"></span>
 	</header>
 
-	<div class="page-content">
+	<div class="page-content {showFloatingTimer ? 'has-float' : ''}">
 		<section class="hero-card">
 			<div class="hero-top">
 				<div class="hero-icon {training.difficulty}">
@@ -250,7 +265,7 @@
 				<p class="progress-caption">{setsDone} de {totalSets} séries concluídas</p>
 			</div>
 
-			<div class="rest-card {restRunning ? 'running' : ''}">
+			<div class="rest-card {restRunning ? 'running' : ''}" bind:this={restCard}>
 				<div class="rest-head">
 					<span class="rest-title">Descanso</span>
 					{#if restRunning}
@@ -366,6 +381,29 @@
 			{/if}
 		</section>
 	</div>
+
+	{#if showFloatingTimer}
+		<div class="rest-float" role="status" aria-live="off">
+			<div class="rest-float-head">
+				<span class="rest-float-label">
+					<Icon name="clock" size={16} />
+					Descanso
+				</span>
+				<span class="rest-float-time">{restLabel}</span>
+				<button type="button" class="rest-cancel" onclick={cancelRestTimer}>Cancelar</button>
+			</div>
+			<div
+				class="rest-float-track"
+				role="progressbar"
+				aria-label="Tempo de descanso restante"
+				aria-valuenow={restRemaining}
+				aria-valuemin={0}
+				aria-valuemax={restDuration}
+			>
+				<div class="rest-float-fill" style:width={`${restPct}%`}></div>
+			</div>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -725,6 +763,81 @@
 	}
 
 	.rest-fill {
+		height: 100%;
+		border-radius: var(--radius-pill);
+		background: var(--primary);
+		transition: width 1s linear;
+	}
+
+	/* Floating rest timer shown while the main rest card is scrolled out of view */
+	.page-content.has-float {
+		padding-bottom: 132px;
+	}
+
+	.rest-float {
+		position: fixed;
+		left: 50%;
+		bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+		transform: translateX(-50%);
+		z-index: 50;
+		width: min(calc(100% - 24px), 440px);
+		padding: 10px 14px 12px;
+		background: var(--surface);
+		border: 1px solid var(--primary);
+		border-radius: 18px;
+		box-shadow: var(--shadow-card);
+		animation: rest-float-in 0.2s ease;
+	}
+
+	@keyframes rest-float-in {
+		from {
+			opacity: 0;
+			transform: translate(-50%, 12px);
+		}
+		to {
+			opacity: 1;
+			transform: translate(-50%, 0);
+		}
+	}
+
+	.rest-float-head {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-bottom: 8px;
+	}
+
+	.rest-float-label {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--text);
+	}
+
+	.rest-float-label :global(svg) {
+		color: var(--primary-dark);
+		flex-shrink: 0;
+	}
+
+	.rest-float-time {
+		margin-left: auto;
+		font-size: 24px;
+		font-weight: 700;
+		line-height: 1;
+		color: var(--primary-dark);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.rest-float-track {
+		height: 8px;
+		border-radius: var(--radius-pill);
+		background: var(--primary-light);
+		overflow: hidden;
+	}
+
+	.rest-float-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
 		background: var(--primary);
