@@ -17,6 +17,9 @@
 	const setsDone = $derived(doneSets.reduce((sum, n) => sum + n, 0));
 	const progressPct = $derived(totalSets ? (setsDone / totalSets) * 100 : 0);
 	const allDone = $derived(totalSets > 0 && setsDone === totalSets);
+	const nextExerciseIndex = $derived(
+		allDone ? -1 : doneSets.findIndex((n, i) => n < training.exercises[i].sets)
+	);
 
 	const restOptions = [15, 30, 45, 60, 90] as const;
 	let restDuration = $state<number>(60);
@@ -152,8 +155,178 @@
 		if (next > before && totalBefore - before + next < totalSets) startRestTimer();
 	}
 
+	/** Optional post-workout stretches picked by the user ("Sobremesa"). */
+	const STRETCH_SETS = 5;
+	const stretchOptions = [
+		{ id: 'prancha', name: 'Prancha' },
+		{ id: 'frog', name: 'Postura frog' },
+		{ id: 'cobra', name: 'Postura cobra' },
+		{ id: 'cat-cow', name: 'Cat-cow' },
+		{ id: 'knee-to-chest', name: 'Joelho no peito' },
+		{ id: 'child-pose', name: 'Postura da criança' }
+	] as const;
+	let selectedStretches = $state<string[]>([]);
+	let stretchDone = $state<Record<string, number>>({});
+	let dessertOpen = $state(false);
+	let dessertModal = $state<HTMLDivElement>();
+
+	const stretchesDone = $derived(
+		selectedStretches.reduce((sum, id) => sum + (stretchDone[id] ?? 0), 0)
+	);
+	const allStretchesDone = $derived(
+		selectedStretches.length > 0 &&
+			stretchesDone === selectedStretches.length * STRETCH_SETS
+	);
+
+	function openDessert() {
+		dessertOpen = true;
+	}
+
+	function closeDessert() {
+		dessertOpen = false;
+	}
+
+	function toggleStretch(id: string) {
+		if (selectedStretches.includes(id)) {
+			selectedStretches = selectedStretches.filter((item) => item !== id);
+			const nextDone = { ...stretchDone };
+			delete nextDone[id];
+			stretchDone = nextDone;
+		} else {
+			selectedStretches = [...selectedStretches, id];
+			stretchDone = { ...stretchDone, [id]: 0 };
+		}
+	}
+
+	function addStretchSet(id: string) {
+		const before = stretchDone[id] ?? 0;
+		if (before >= STRETCH_SETS) return;
+		stretchDone = { ...stretchDone, [id]: before + 1 };
+		startRestTimer();
+	}
+
+	function removeStretchSet(id: string) {
+		const before = stretchDone[id] ?? 0;
+		if (before <= 0) return;
+		stretchDone = { ...stretchDone, [id]: before - 1 };
+	}
+
+	function setStretchSets(id: string, count: number) {
+		const before = stretchDone[id] ?? 0;
+		const next = Math.max(0, Math.min(STRETCH_SETS, count));
+		if (next === before) return;
+		stretchDone = { ...stretchDone, [id]: next };
+		if (next > before) startRestTimer();
+	}
+
+	const workoutSummary = $derived(buildWorkoutText());
+
+	function openPrint() {
+		printOpen = true;
+	}
+
+	function closePrint() {
+		printOpen = false;
+	}
+
+	function handleWindowKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape') return;
+		if (dessertOpen) closeDessert();
+		else if (printOpen) closePrint();
+	}
+
+	$effect(() => {
+		if (!dessertOpen && !printOpen) return;
+		if (dessertOpen) dessertModal?.focus();
+		else printModal?.focus();
+		const previousOverflow = document.body.style.overflow;
+		document.body.style.overflow = 'hidden';
+		return () => {
+			document.body.style.overflow = previousOverflow;
+		};
+	});
+
+	let copyState = $state<'idle' | 'done' | 'error'>('idle');
+	let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
+	let printOpen = $state(false);
+	let printModal = $state<HTMLDivElement>();
+
+	/** Builds the plain-text summary of the sets and stretches completed today. */
+	function buildWorkoutText() {
+		const now = new Date();
+		const date = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+
+		const exerciseLines = training.exercises
+			.map((exercise, i) => {
+				const done = doneSets[i];
+				return done > 0 ? `${done}x ${exercise.muscle} |` : null;
+			})
+			.filter((line): line is string => line !== null);
+
+		const bonusLines = selectedStretches
+			.map((id) => {
+				const done = stretchDone[id] ?? 0;
+				const stretch = stretchOptions.find((item) => item.id === id);
+				return done > 0 && stretch ? `${done}x ${stretch.name}` : null;
+			})
+			.filter((line): line is string => line !== null);
+
+		let text = `${date}\n\nTreino:\n${exerciseLines.join('\n')}`;
+		text += `\n\nBônus:`;
+		if (bonusLines.length > 0) text += `\n${bonusLines.join('\n')}`;
+		return text;
+	}
+
+	function fallbackCopy(text: string) {
+		const textarea = document.createElement('textarea');
+		textarea.value = text;
+		textarea.setAttribute('readonly', '');
+		textarea.style.position = 'fixed';
+		textarea.style.opacity = '0';
+		document.body.appendChild(textarea);
+		textarea.select();
+		let ok = false;
+		try {
+			ok = document.execCommand('copy');
+		} catch {
+			ok = false;
+		}
+		textarea.remove();
+		return ok;
+	}
+
+	async function copyWorkout() {
+		const text = buildWorkoutText();
+		let ok = false;
+		try {
+			if (navigator.clipboard?.writeText) {
+				await navigator.clipboard.writeText(text);
+				ok = true;
+			}
+		} catch {
+			ok = false;
+		}
+		if (!ok) ok = fallbackCopy(text);
+
+		copyState = ok ? 'done' : 'error';
+		if (copyFeedbackTimer !== undefined) clearTimeout(copyFeedbackTimer);
+		copyFeedbackTimer = setTimeout(() => {
+			copyFeedbackTimer = undefined;
+			copyState = 'idle';
+		}, 2200);
+	}
+
 	function resetChecklist() {
 		doneSets = training.exercises.map(() => 0);
+		selectedStretches = [];
+		stretchDone = {};
+		dessertOpen = false;
+		printOpen = false;
+		copyState = 'idle';
+		if (copyFeedbackTimer !== undefined) {
+			clearTimeout(copyFeedbackTimer);
+			copyFeedbackTimer = undefined;
+		}
 		cancelRestTimer();
 	}
 
@@ -167,6 +340,7 @@
 		() => () => {
 			stopRestTimer();
 			if (restScrollFrame !== undefined) cancelAnimationFrame(restScrollFrame);
+			if (copyFeedbackTimer !== undefined) clearTimeout(copyFeedbackTimer);
 		}
 	);
 
@@ -184,14 +358,19 @@
 	<title>{training.title} · {planLabels[training.plan]} {training.option} — App de Treino</title>
 </svelte:head>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 <div class="page" data-difficulty={training.difficulty}>
 	<div class="accent-bar" aria-hidden="true"></div>
 	<header class="top-bar">
 		<a class="back-btn" href={resolve('/')} aria-label="Voltar ao catálogo">
 			<Icon name="arrow-left" size={20} />
 		</a>
-		<span class="top-title">Treino</span>
+		<span class="top-title">{training.title}</span>
 		<span class="top-spacer" aria-hidden="true"></span>
+		<div class="top-progress-track" aria-hidden="true">
+			<span class="top-progress-fill" style:width={`${progressPct}%`}></span>
+		</div>
 	</header>
 
 	<div class="page-content {showFloatingTimer ? 'has-float' : ''}">
@@ -248,7 +427,10 @@
 
 			<div class="progress-card">
 				<div class="progress-head">
-					<span class="progress-title">Progresso do treino</span>
+					<div class="progress-info">
+						<span class="progress-title">Progresso do treino</span>
+						<p class="progress-caption">{setsDone} de {totalSets} séries concluídas</p>
+					</div>
 					<span class="progress-pct">{Math.round(progressPct)}%</span>
 				</div>
 				<div
@@ -258,16 +440,18 @@
 					aria-valuenow={Math.round(progressPct)}
 					aria-valuemin={0}
 					aria-valuemax={100}
-					aria-valuetext={`${setsDone} de ${totalSets} séries concluídas`}
+					aria-valuetext={`${setsDone} de {totalSets} séries concluídas`}
 				>
 					<div class="progress-fill" style:width={`${progressPct}%`}></div>
 				</div>
-				<p class="progress-caption">{setsDone} de {totalSets} séries concluídas</p>
 			</div>
 
 			<div class="rest-card {restRunning ? 'running' : ''}" bind:this={restCard}>
 				<div class="rest-head">
-					<span class="rest-title">Descanso</span>
+					<span class="rest-title">
+						<Icon name="clock" size={15} />
+						Descanso
+					</span>
 					{#if restRunning}
 						<span class="rest-time" aria-live="off">{restLabel}</span>
 					{:else}
@@ -315,7 +499,11 @@
 				{#each training.exercises as exercise, i (i)}
 					{@const completed = doneSets[i]}
 					{@const isDone = completed === exercise.sets}
-					<li class="exercise-item {isDone ? 'done' : ''}">
+					<li
+						class="exercise-item {isDone ? 'done' : ''} {i === nextExerciseIndex && !isDone
+							? 'next'
+							: ''}"
+					>
 						<div class="exercise-row">
 							<div class="exercise-body">
 								<div class="exercise-heading">
@@ -327,6 +515,8 @@
 										<span class="done-badge">
 											<Icon name="check" size={11} strokeWidth={3} /> Feito
 										</span>
+									{:else if i === nextExerciseIndex}
+										<span class="next-badge">Agora</span>
 									{/if}
 								</div>
 								<div class="set-progress" aria-label={`Séries de ${exercise.muscle}`}>
@@ -372,12 +562,131 @@
 				{/each}
 			</ol>
 
+			<section class="dessert-section" aria-labelledby="dessert-title">
+				<div class="section-head">
+					<h2 id="dessert-title" class="dessert-title">
+						<span class="dessert-title-icon" aria-hidden="true">
+							<Icon name="sparkles" size={14} />
+						</span>
+						Sobremesa
+					</h2>
+					{#if selectedStretches.length > 0}
+						<span class="dessert-count">
+							{stretchesDone} de {selectedStretches.length * STRETCH_SETS} séries
+						</span>
+					{/if}
+				</div>
+				<p class="dessert-sub">Alongamentos opcionais para fazer ao final do treino.</p>
+
+				{#if selectedStretches.length > 0}
+					<ol class="exercise-list stretch-list">
+						{#each selectedStretches as id, i (id)}
+							{@const stretch = stretchOptions.find((item) => item.id === id)}
+							{#if stretch}
+								{@const completed = stretchDone[id] ?? 0}
+								{@const isDone = completed === STRETCH_SETS}
+								<li class="exercise-item {isDone ? 'done' : ''}">
+									<div class="exercise-row">
+										<div class="exercise-body">
+											<div class="exercise-heading">
+												<span class="exercise-index" aria-hidden="true"
+													>S{String(i + 1).padStart(2, '0')}</span
+												>
+												<span class="exercise-name">{stretch.name}</span>
+												{#if isDone}
+													<span class="done-badge">
+														<Icon name="check" size={11} strokeWidth={3} /> Feito
+													</span>
+												{/if}
+											</div>
+											<div class="set-progress" aria-label={`Séries de ${stretch.name}`}>
+												{#each Array.from({ length: STRETCH_SETS }) as _, s}
+													<button
+														type="button"
+														class="set-segment {s < completed ? 'on' : ''}"
+														aria-label={`Marcar ${s + 1} de ${STRETCH_SETS} séries de ${stretch.name}`}
+														aria-pressed={s < completed}
+														onclick={() => setStretchSets(id, s + 1)}
+													></button>
+												{/each}
+											</div>
+											<span class="exercise-meta">{completed} de {STRETCH_SETS} séries</span>
+										</div>
+										<div class="stepper" role="group" aria-label={`Séries de ${stretch.name}`}>
+											<button
+												type="button"
+												class="stepper-btn"
+												aria-label={`Remover uma série de ${stretch.name}`}
+												disabled={completed === 0}
+												onclick={() => removeStretchSet(id)}
+											>
+												<Icon name="minus" size={16} strokeWidth={3} />
+											</button>
+											<span
+												class="set-count"
+												aria-label="{completed} de {STRETCH_SETS} séries concluídas"
+												>{completed}<small>/{STRETCH_SETS}</small></span
+											>
+											<button
+												type="button"
+												class="stepper-btn plus {isDone ? 'on' : ''}"
+												aria-label={isDone
+													? `${stretch.name} completo`
+													: `Concluir uma série de ${stretch.name}`}
+												disabled={isDone}
+												onclick={() => addStretchSet(id)}
+											>
+												<Icon name={isDone ? 'check' : 'plus'} size={16} strokeWidth={3} />
+											</button>
+										</div>
+									</div>
+								</li>
+							{/if}
+						{/each}
+					</ol>
+					{#if allStretchesDone}
+						<p class="complete-note">
+							<Icon name="check" size={15} strokeWidth={3} />
+							Sobremesa completa — bom alongamento!
+						</p>
+					{/if}
+				{/if}
+
+				<button type="button" class="dessert-open" onclick={openDessert}>
+					<Icon name="sparkles" size={16} />
+					Adicionar alongamentos
+				</button>
+			</section>
+
 			{#if allDone}
-				<p class="complete-note">Treino completo — bom trabalho!</p>
+				<p class="complete-note">
+					<Icon name="check" size={15} strokeWidth={3} />
+					Treino completo — bom trabalho!
+				</p>
 			{/if}
 
-			{#if setsDone > 0}
-				<button class="reset-btn" onclick={resetChecklist}>Reiniciar checklist</button>
+			{#if setsDone > 0 || selectedStretches.length > 0}
+				<div class="checklist-actions">
+					<button type="button" class="print-btn" onclick={openPrint}>
+						<Icon name="printer" size={14} strokeWidth={2.5} />
+						Print
+					</button>
+					<button
+						type="button"
+						class="copy-btn {copyState === 'done' ? 'done' : ''}"
+						onclick={copyWorkout}
+					>
+						<Icon name={copyState === 'done' ? 'check' : 'copy'} size={14} strokeWidth={2.5} />
+						{copyState === 'done'
+							? 'Copiado!'
+							: copyState === 'error'
+								? 'Não foi possível copiar'
+								: 'Copiar treino'}
+					</button>
+					<button type="button" class="reset-btn" onclick={resetChecklist}>
+						Reiniciar checklist
+					</button>
+				</div>
 			{/if}
 		</section>
 	</div>
@@ -404,6 +713,86 @@
 			</div>
 		</div>
 	{/if}
+
+	{#if dessertOpen}
+		<div class="modal-layer">
+			<button
+				type="button"
+				class="modal-backdrop"
+				aria-label="Fechar sobremesa"
+				onclick={closeDessert}
+			></button>
+			<div
+				class="modal"
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="dessert-modal-title"
+				tabindex="-1"
+				bind:this={dessertModal}
+			>
+				<div class="modal-head">
+					<div>
+						<h2 id="dessert-modal-title">Sobremesa</h2>
+						<p class="modal-sub">
+							Escolha os alongamentos para o final do treino. Cada um entra com {STRETCH_SETS} séries.
+						</p>
+					</div>
+					<button type="button" class="modal-close" aria-label="Fechar" onclick={closeDessert}>
+						<Icon name="x" size={18} strokeWidth={2.5} />
+					</button>
+				</div>
+				<div class="dessert-options">
+					{#each stretchOptions as stretch (stretch.id)}
+						{@const active = selectedStretches.includes(stretch.id)}
+						<button
+							type="button"
+							class="dessert-option {active ? 'active' : ''}"
+							aria-pressed={active}
+							onclick={() => toggleStretch(stretch.id)}
+						>
+							<span class="dessert-option-icon">
+								<Icon name={active ? 'check' : 'plus'} size={14} strokeWidth={3} />
+							</span>
+							<span class="dessert-option-name">{stretch.name}</span>
+							<span class="dessert-option-state">{active ? 'Adicionado' : 'Adicionar'}</span>
+						</button>
+					{/each}
+				</div>
+				<button type="button" class="modal-done" onclick={closeDessert}>Concluir</button>
+			</div>
+		</div>
+	{/if}
+
+	{#if printOpen}
+		<div class="modal-layer">
+			<button
+				type="button"
+				class="modal-backdrop"
+				aria-label="Fechar resumo do treino"
+				onclick={closePrint}
+			></button>
+			<div
+				class="modal print-modal"
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="print-modal-title"
+				tabindex="-1"
+				bind:this={printModal}
+			>
+				<div class="modal-head">
+					<div>
+						<h2 id="print-modal-title">Treino feito</h2>
+						<p class="modal-sub">Resumo do que você concluiu hoje.</p>
+					</div>
+					<button type="button" class="modal-close" aria-label="Fechar" onclick={closePrint}>
+						<Icon name="x" size={18} strokeWidth={2.5} />
+					</button>
+				</div>
+				<pre class="workout-print">{workoutSummary}</pre>
+				<button type="button" class="modal-done" onclick={closePrint}>Fechar</button>
+			</div>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -418,15 +807,33 @@
 		flex-shrink: 0;
 	}
 
-	/* Top bar aligned with the content column */
+	/* Sticky translucent top bar with live workout progress */
 	.top-bar {
+		position: sticky;
+		top: 0;
+		z-index: 30;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 8px;
 		width: 100%;
 		max-width: var(--shell-max);
 		margin: 0 auto;
-		padding: 16px 16px 8px;
+		padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+	}
+
+	.top-bar::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		left: 50%;
+		width: 100vw;
+		transform: translateX(-50%);
+		z-index: -1;
+		background: color-mix(in srgb, var(--bg) 82%, transparent);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 	}
 
 	.back-btn {
@@ -434,10 +841,18 @@
 		place-items: center;
 		width: 40px;
 		height: 40px;
+		flex-shrink: 0;
 		border-radius: var(--radius-pill);
 		background: var(--surface);
 		color: var(--text);
 		box-shadow: var(--shadow-soft);
+		transition:
+			color 0.15s ease,
+			transform 0.15s ease;
+	}
+
+	.back-btn:active {
+		transform: scale(0.94);
 	}
 
 	.back-btn:hover {
@@ -450,13 +865,38 @@
 	}
 
 	.top-title {
-		font-size: 14px;
-		font-weight: 600;
-		color: var(--muted);
+		flex: 1;
+		min-width: 0;
+		text-align: center;
+		font-size: 15px;
+		font-weight: 700;
+		color: var(--text);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.top-spacer {
 		width: 40px;
+		flex-shrink: 0;
+	}
+
+	.top-progress-track {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 3px;
+		background: color-mix(in srgb, var(--primary) 18%, transparent);
+		overflow: hidden;
+	}
+
+	.top-progress-fill {
+		display: block;
+		height: 100%;
+		border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+		background: var(--primary);
+		transition: width 0.3s ease;
 	}
 
 	.page-content {
@@ -468,9 +908,16 @@
 
 	/* Hero / summary card */
 	.hero-card {
-		background: var(--surface);
+		position: relative;
+		overflow: hidden;
+		background: linear-gradient(
+			165deg,
+			var(--surface) 0%,
+			color-mix(in srgb, var(--surface) 82%, var(--primary-light)) 100%
+		);
+		border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
 		border-radius: var(--radius-card);
-		padding: 20px;
+		padding: 18px;
 		box-shadow: var(--shadow-card);
 	}
 
@@ -482,13 +929,14 @@
 	}
 
 	.hero-icon {
-		width: 56px;
-		height: 56px;
+		width: 52px;
+		height: 52px;
 		border-radius: 16px;
 		display: grid;
 		place-items: center;
 		line-height: 1;
 		flex-shrink: 0;
+		box-shadow: inset 0 0 0 1px rgba(24, 24, 27, 0.04);
 	}
 
 	.hero-icon.iniciante {
@@ -536,28 +984,29 @@
 	}
 
 	.hero-title {
-		margin: 14px 0 18px;
-		font-size: 26px;
-		font-weight: 600;
-		letter-spacing: -0.01em;
+		margin: 12px 0 16px;
+		font-size: 25px;
+		font-weight: 700;
+		letter-spacing: -0.02em;
 		color: var(--text);
-		line-height: 1.15;
+		line-height: 1.12;
 	}
 
 	.stats {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 10px;
-		margin-bottom: 16px;
+		gap: 8px;
+		margin-bottom: 14px;
 	}
 
 	.stat {
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		background: var(--bg);
-		border-radius: 14px;
-		padding: 12px;
+		background: color-mix(in srgb, var(--surface) 72%, var(--bg));
+		border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+		border-radius: 13px;
+		padding: 10px 12px;
 	}
 
 	.stat :global(svg) {
@@ -566,17 +1015,21 @@
 	}
 
 	.stat-label {
-		margin: 0 0 2px;
-		font-size: 11px;
-		font-weight: 600;
+		margin: 0 0 1px;
+		font-size: 10px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
 		color: var(--muted);
 	}
 
 	.stat-value {
 		margin: 0;
-		font-size: 14px;
-		font-weight: 700;
+		font-size: 16px;
+		font-weight: 800;
+		line-height: 1.1;
 		color: var(--text);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.muscles-label {
@@ -609,8 +1062,9 @@
 		justify-content: center;
 		gap: 8px;
 		width: 100%;
-		margin-top: 18px;
-		padding: 14px 20px;
+		min-height: 48px;
+		margin-top: 16px;
+		padding: 13px 20px;
 		border: none;
 		border-radius: var(--radius-pill);
 		background: var(--primary);
@@ -618,8 +1072,11 @@
 		font-size: 15px;
 		font-weight: 700;
 		cursor: pointer;
-		box-shadow: var(--shadow-soft);
-		transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+		box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 32%, transparent);
+		transition:
+			transform 0.15s ease,
+			background 0.15s ease,
+			color 0.15s ease;
 	}
 
 	.start-btn:hover {
@@ -639,6 +1096,7 @@
 	/* Exercises checklist */
 	.exercises-section {
 		margin-top: 22px;
+		scroll-margin-top: 72px;
 	}
 
 	.section-head {
@@ -669,33 +1127,43 @@
 		border: 1px solid var(--border);
 		border-radius: 16px;
 		box-shadow: var(--shadow-soft);
-		padding: 16px;
-		margin-bottom: 16px;
+		padding: 14px 16px;
+		margin-bottom: 14px;
 	}
 
 	.progress-head {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
 		margin-bottom: 10px;
 	}
 
+	.progress-info {
+		min-width: 0;
+	}
+
 	.progress-title {
-		font-size: 15px;
+		display: block;
+		font-size: 14px;
 		font-weight: 600;
 		color: var(--text);
 	}
 
 	.progress-pct {
-		font-size: 18px;
-		font-weight: 700;
+		flex-shrink: 0;
+		font-size: 17px;
+		font-weight: 800;
+		line-height: 1;
+		padding: 6px 10px;
+		border-radius: var(--radius-pill);
+		background: var(--green-light);
 		color: var(--green-dark);
 		font-variant-numeric: tabular-nums;
 	}
 
 	.progress-track {
-		height: 10px;
+		height: 8px;
 		border-radius: var(--radius-pill);
 		background: var(--primary-light);
 		overflow: hidden;
@@ -709,9 +1177,10 @@
 	}
 
 	.progress-caption {
-		margin: 8px 0 0;
-		font-size: 12px;
+		margin: 2px 0 0;
+		font-size: 11.5px;
 		color: var(--muted);
+		font-variant-numeric: tabular-nums;
 	}
 
 	/* Rest timer */
@@ -720,30 +1189,48 @@
 		border: 1px solid var(--border);
 		border-radius: 16px;
 		box-shadow: var(--shadow-soft);
-		padding: 16px;
-		margin-bottom: 16px;
+		padding: 14px 16px;
+		margin-bottom: 14px;
+		transition:
+			border-color 0.2s ease,
+			background 0.2s ease,
+			box-shadow 0.2s ease;
 	}
 
 	.rest-card.running {
 		border-color: var(--primary);
+		background: linear-gradient(
+			135deg,
+			var(--surface) 0%,
+			color-mix(in srgb, var(--primary-light) 55%, var(--surface)) 100%
+		);
+		box-shadow: 0 6px 20px color-mix(in srgb, var(--primary) 16%, transparent);
 	}
 
 	.rest-head {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
 		margin-bottom: 10px;
 	}
 
 	.rest-title {
-		font-size: 15px;
-		font-weight: 600;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 14px;
+		font-weight: 700;
 		color: var(--text);
 	}
 
+	.rest-title :global(svg) {
+		color: var(--primary-dark);
+		flex-shrink: 0;
+	}
+
 	.rest-hint {
-		font-size: 12px;
+		font-size: 11.5px;
 		color: var(--muted);
 	}
 
@@ -931,13 +1418,17 @@
 		appearance: none;
 		cursor: pointer;
 		flex-shrink: 0;
+		min-height: 36px;
 		padding: 8px 12px;
 		border-radius: var(--radius-pill);
 		border: 1px solid var(--border);
-		background: transparent;
+		background: var(--surface);
 		color: var(--muted);
 		font-size: 12px;
 		font-weight: 600;
+		transition:
+			border-color 0.15s ease,
+			color 0.15s ease;
 	}
 
 	.rest-cancel:hover {
@@ -986,6 +1477,15 @@
 		box-shadow: var(--shadow-card);
 	}
 
+	.exercise-item.next {
+		border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+		box-shadow: 0 4px 16px color-mix(in srgb, var(--primary) 14%, transparent);
+	}
+
+	.exercise-item.next::before {
+		opacity: 1;
+	}
+
 	.exercise-item.done {
 		background: linear-gradient(135deg, var(--surface) 0%, var(--green-light) 100%);
 		border-color: color-mix(in srgb, var(--coral-3) 40%, #ffffff);
@@ -999,8 +1499,8 @@
 	.exercise-row {
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		padding: 14px 16px 14px 18px;
+		gap: 10px;
+		padding: 14px 14px 14px 18px;
 	}
 
 	.exercise-body {
@@ -1046,19 +1546,28 @@
 		color: var(--muted);
 	}
 
-	.done-badge {
+	.done-badge,
+	.next-badge {
 		display: inline-flex;
 		align-items: center;
 		gap: 3px;
 		padding: 2px 6px;
 		border-radius: var(--radius-pill);
-		background: color-mix(in srgb, var(--coral-3) 25%, #ffffff);
-		color: var(--green-dark);
 		font-size: 9px;
 		font-weight: 800;
 		line-height: 1.3;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
+	}
+
+	.done-badge {
+		background: color-mix(in srgb, var(--coral-3) 25%, #ffffff);
+		color: var(--green-dark);
+	}
+
+	.next-badge {
+		background: var(--primary-light);
+		color: var(--primary-dark);
 	}
 
 	/* Interactive segmented progress: tap a segment to jump to that set */
@@ -1073,7 +1582,7 @@
 		flex: 1 1 0;
 		min-width: 8px;
 		max-width: 34px;
-		height: 8px;
+		height: 10px;
 		padding: 0;
 		border: none;
 		border-radius: var(--radius-pill);
@@ -1087,7 +1596,7 @@
 	}
 
 	.set-segment:hover {
-		transform: scaleY(1.4);
+		transform: scaleY(1.25);
 	}
 
 	.set-segment.on {
@@ -1113,7 +1622,7 @@
 	.stepper {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 4px;
 		flex-shrink: 0;
 	}
 
@@ -1121,8 +1630,8 @@
 		appearance: none;
 		padding: 0;
 		cursor: pointer;
-		width: 36px;
-		height: 36px;
+		width: 40px;
+		height: 40px;
 		border-radius: 50%;
 		border: 1px solid var(--border);
 		background: var(--surface);
@@ -1174,7 +1683,7 @@
 	}
 
 	.set-count {
-		min-width: 38px;
+		min-width: 34px;
 		text-align: center;
 		font-size: 14px;
 		font-weight: 800;
@@ -1189,6 +1698,278 @@
 		color: var(--muted);
 	}
 
+	/* Sobremesa: optional stretches chosen by the user */
+	.dessert-section {
+		margin-top: 22px;
+		padding: 16px;
+		background: linear-gradient(
+			180deg,
+			var(--surface) 0%,
+			color-mix(in srgb, var(--primary-light) 28%, var(--surface)) 100%
+		);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-card);
+		box-shadow: var(--shadow-soft);
+		scroll-margin-top: 12px;
+	}
+
+	.dessert-title {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.dessert-title-icon {
+		width: 28px;
+		height: 28px;
+		display: grid;
+		place-items: center;
+		border-radius: 10px;
+		background: var(--primary-light);
+		color: var(--primary-dark);
+	}
+
+	.dessert-count {
+		font-size: 11px;
+		font-weight: 700;
+		padding: 4px 9px;
+		border-radius: var(--radius-pill);
+		background: var(--green-light);
+		color: var(--green-dark);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.dessert-sub {
+		margin: -4px 0 12px;
+		font-size: 12px;
+		line-height: 1.4;
+		color: var(--muted);
+	}
+
+	.dessert-open {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		width: 100%;
+		margin-top: 12px;
+		padding: 13px 18px;
+		border: 1px dashed var(--primary);
+		border-radius: var(--radius-pill);
+		background: var(--primary-light);
+		color: var(--primary-dark);
+		font-size: 13px;
+		font-weight: 700;
+		cursor: pointer;
+		transition:
+			background 0.15s ease,
+			color 0.15s ease,
+			border-color 0.15s ease;
+	}
+
+	.dessert-open:hover {
+		background: var(--primary);
+		border-style: solid;
+		color: #2b160f;
+	}
+
+	.dessert-open:focus-visible {
+		outline: 2px solid var(--primary-dark);
+		outline-offset: 2px;
+	}
+
+	/* Sobremesa popup */
+	.modal-layer {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+	}
+
+	.modal-backdrop {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		padding: 0;
+		border: none;
+		background: rgba(18, 18, 20, 0.48);
+		cursor: pointer;
+	}
+
+	.modal {
+		position: relative;
+		z-index: 1;
+		width: min(100%, 440px);
+		max-height: 88dvh;
+		overflow-y: auto;
+		padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+		border-radius: 22px 22px 0 0;
+		background: var(--surface);
+		box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.18);
+		animation: modal-up 0.22s ease;
+		outline: none;
+	}
+
+	@keyframes modal-up {
+		from {
+			opacity: 0;
+			transform: translateY(24px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	.modal-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 16px;
+	}
+
+	.modal-head h2 {
+		margin: 0 0 4px;
+		font-size: 20px;
+		font-weight: 600;
+		color: var(--text);
+		letter-spacing: -0.01em;
+	}
+
+	.modal-sub {
+		margin: 0;
+		font-size: 12px;
+		line-height: 1.35;
+		color: var(--muted);
+	}
+
+	.modal-close {
+		appearance: none;
+		width: 36px;
+		height: 36px;
+		flex-shrink: 0;
+		display: grid;
+		place-items: center;
+		border: 1px solid var(--border);
+		border-radius: 50%;
+		background: var(--bg);
+		color: var(--muted);
+		cursor: pointer;
+		transition:
+			border-color 0.15s ease,
+			color 0.15s ease;
+	}
+
+	.modal-close:hover {
+		border-color: var(--primary);
+		color: var(--primary-dark);
+	}
+
+	.modal-close:focus-visible,
+	.dessert-option:focus-visible,
+	.modal-done:focus-visible {
+		outline: 2px solid var(--primary-dark);
+		outline-offset: 2px;
+	}
+
+	.dessert-options {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+		margin-bottom: 16px;
+	}
+
+	.dessert-option {
+		appearance: none;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 8px;
+		padding: 12px;
+		text-align: left;
+		border: 1px solid var(--border);
+		border-radius: 14px;
+		background: var(--surface);
+		color: var(--text);
+		cursor: pointer;
+		transition:
+			background 0.18s ease,
+			border-color 0.18s ease,
+			transform 0.15s ease;
+	}
+
+	.dessert-option:hover {
+		transform: translateY(-1px);
+		border-color: var(--primary);
+	}
+
+	.dessert-option.active {
+		background: linear-gradient(135deg, var(--surface) 0%, var(--green-light) 100%);
+		border-color: color-mix(in srgb, var(--coral-3) 45%, #ffffff);
+	}
+
+	.dessert-option-icon {
+		width: 28px;
+		height: 28px;
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		background: var(--primary-light);
+		color: var(--primary-dark);
+		transition:
+			background 0.18s ease,
+			color 0.18s ease;
+	}
+
+	.dessert-option.active .dessert-option-icon {
+		background: var(--green);
+		color: #0f2e18;
+	}
+
+	.dessert-option-name {
+		font-size: 13px;
+		font-weight: 700;
+		line-height: 1.2;
+	}
+
+	.dessert-option-state {
+		font-size: 10px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--muted);
+	}
+
+	.dessert-option.active .dessert-option-state {
+		color: var(--green-dark);
+	}
+
+	.modal-done {
+		appearance: none;
+		width: 100%;
+		padding: 14px 20px;
+		border: none;
+		border-radius: var(--radius-pill);
+		background: var(--primary);
+		color: #2b160f;
+		font-size: 14px;
+		font-weight: 700;
+		cursor: pointer;
+		transition:
+			background 0.15s ease,
+			color 0.15s ease;
+	}
+
+	.modal-done:hover {
+		background: var(--primary-dark);
+		color: #fff;
+	}
+
 	/* Two columns only when the content shell is wide enough (same 960px breakpoint as the layout) */
 	@media (min-width: 960px) {
 		.exercise-list {
@@ -1197,32 +1978,120 @@
 	}
 
 	.complete-note {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
 		margin: 16px 0 0;
-		padding: 12px 14px;
+		padding: 13px 14px;
 		text-align: center;
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: 700;
 		color: var(--green-dark);
 		background: var(--green-light);
+		border: 1px solid color-mix(in srgb, var(--coral-3) 35%, transparent);
 		border-radius: 14px;
 	}
 
-	.reset-btn {
+	.complete-note :global(svg) {
+		flex-shrink: 0;
+	}
+
+	.checklist-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 10px;
 		margin-top: 16px;
+	}
+
+	.copy-btn,
+	.print-btn,
+	.reset-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		min-height: 40px;
+		border-radius: var(--radius-pill);
+		padding: 10px 15px;
+		font-size: 12px;
+		font-weight: 700;
+		cursor: pointer;
+		transition:
+			border-color 0.15s ease,
+			color 0.15s ease,
+			background 0.15s ease;
+	}
+
+	.copy-btn {
+		border: 1px solid var(--primary);
+		background: var(--primary-light);
+		color: var(--primary-dark);
+	}
+
+	.copy-btn:hover {
+		background: var(--primary);
+		color: #2b160f;
+	}
+
+	.copy-btn.done {
+		border-color: var(--green);
+		background: var(--green-light);
+		color: var(--green-dark);
+	}
+
+	.print-btn {
+		border: 1px solid var(--border);
+		background: var(--surface);
+		color: var(--text);
+	}
+
+	.print-btn:hover {
+		border-color: var(--primary);
+		color: var(--primary-dark);
+	}
+
+	.copy-btn:focus-visible,
+	.print-btn:focus-visible,
+	.reset-btn:focus-visible {
+		outline: 2px solid var(--primary-dark);
+		outline-offset: 2px;
+	}
+
+	.workout-print {
+		margin: 0 0 16px;
+		padding: 14px;
+		max-height: 50dvh;
+		overflow: auto;
+		background: var(--bg);
+		border: 1px solid var(--border);
+		border-radius: 14px;
+		color: var(--text);
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 12.5px;
+		line-height: 1.65;
+		white-space: pre-wrap;
+		word-break: break-word;
+	}
+
+	.reset-btn {
+		margin: 0;
 		background: transparent;
 		border: 1px solid var(--border);
 		color: var(--muted);
-		border-radius: var(--radius-pill);
-		padding: 8px 16px;
-		font-size: 12px;
 		font-weight: 600;
-		cursor: pointer;
-		transition: border-color 0.15s ease, color 0.15s ease;
 	}
 
 	.reset-btn:hover {
 		border-color: var(--primary);
 		color: var(--primary-dark);
+	}
+
+	.reset-btn:focus-visible {
+		outline: 2px solid var(--primary-dark);
+		outline-offset: 2px;
 	}
 
 	@media (min-width: 520px) {
@@ -1232,6 +2101,16 @@
 
 		.hero-title {
 			font-size: 28px;
+		}
+
+		.modal-layer {
+			align-items: center;
+			padding: 20px;
+		}
+
+		.modal {
+			border-radius: 22px;
+			padding: 22px;
 		}
 	}
 
