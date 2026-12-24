@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import TrainingCard from '../components/TrainingCard.svelte';
 	import Icon from '../components/Icon.svelte';
@@ -12,8 +13,149 @@
 	} from '#lib/trainings';
 
 	let activeCategory = $state('all');
+	let categoryRow = $state<HTMLDivElement>();
+	let categoryScrollFrame: number | undefined;
+	let categoryScrollTarget: { id: string; left: number } | null = null;
+	let categoryTargetTimer: ReturnType<typeof setTimeout> | undefined;
+	let categoryWrapTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** Repeated copies of the category list so the strip can loop endlessly. */
+	const CATEGORY_COPIES = 5;
+	const CATEGORY_MIDDLE_COPY = 2;
+	const categoryCopyIndices = Array.from({ length: CATEGORY_COPIES }, (_, i) => i);
 
 	const filtered = $derived(trainingsByCategory(activeCategory));
+
+	/** Horizontal position of a category chip's center in the scroller's content. */
+	function categoryChipCenter(chip: HTMLElement) {
+		if (!categoryRow) return 0;
+		const chipRect = chip.getBoundingClientRect();
+		const rowRect = categoryRow.getBoundingClientRect();
+		return chipRect.left - rowRect.left + categoryRow.scrollLeft + chipRect.width / 2;
+	}
+
+	/** Distance covered by one full pass through every category. */
+	function categoryCycleWidth() {
+		if (!categoryRow) return 0;
+		const chips = categoryRow.querySelectorAll<HTMLElement>('.category-chip');
+		const count = categories.length;
+		if (chips.length < count * 2) return 0;
+		return categoryChipCenter(chips[count]) - categoryChipCenter(chips[0]);
+	}
+
+	function closestCategoryIndex() {
+		if (!categoryRow) return 0;
+		const center = categoryRow.scrollLeft + categoryRow.clientWidth / 2;
+		let closestIndex = 0;
+		let closestDistance = Infinity;
+		categoryRow.querySelectorAll<HTMLElement>('.category-chip').forEach((chip, index) => {
+			const distance = Math.abs(categoryChipCenter(chip) - center);
+			if (distance < closestDistance) {
+				closestDistance = distance;
+				closestIndex = index;
+			}
+		});
+		return closestIndex;
+	}
+
+	function scrollCategoryTo(id: string, behavior: ScrollBehavior = 'smooth') {
+		if (!categoryRow) return;
+		const index = categories.findIndex((cat) => cat.id === id);
+		if (index < 0) return;
+		const chips = categoryRow.querySelectorAll<HTMLElement>('.category-chip');
+		const chip = chips[CATEGORY_MIDDLE_COPY * categories.length + index];
+		if (!chip) return;
+		const maxLeft = Math.max(0, categoryRow.scrollWidth - categoryRow.clientWidth);
+		const left = Math.min(
+			maxLeft,
+			Math.max(0, categoryChipCenter(chip) - categoryRow.clientWidth / 2)
+		);
+		if (categoryTargetTimer !== undefined) {
+			clearTimeout(categoryTargetTimer);
+			categoryTargetTimer = undefined;
+		}
+		if (behavior === 'smooth' && Math.abs(categoryRow.scrollLeft - left) > 2) {
+			categoryScrollTarget = { id, left };
+			categoryTargetTimer = setTimeout(() => {
+				categoryTargetTimer = undefined;
+				categoryScrollTarget = null;
+			}, 800);
+		} else {
+			categoryScrollTarget = null;
+		}
+		categoryRow.scrollTo({ left, behavior });
+	}
+
+	/** Jumps silently to the middle copy once scrolling settles near either end. */
+	function normalizeCategoryScroll() {
+		if (!categoryRow) return;
+		const period = categoryCycleWidth();
+		const count = categories.length;
+		if (!period || !count) return;
+		let index = closestCategoryIndex();
+		const min = CATEGORY_MIDDLE_COPY * count;
+		const max = min + count;
+		let shift = 0;
+		while (index < min) {
+			shift += period;
+			index += count;
+		}
+		while (index >= max) {
+			shift -= period;
+			index -= count;
+		}
+		if (shift !== 0) categoryRow.scrollLeft += shift;
+	}
+
+	function selectCategory(id: string) {
+		if (categoryWrapTimer !== undefined) {
+			clearTimeout(categoryWrapTimer);
+			categoryWrapTimer = undefined;
+		}
+		normalizeCategoryScroll();
+		activeCategory = id;
+		scrollCategoryTo(id);
+	}
+
+	/** Picks whichever chip is closest to the center as the user scrolls. */
+	function syncCategoryFromScroll() {
+		if (!categoryRow) return;
+		// Ignore intermediate chips while a click-initiated smooth scroll is still travelling.
+		if (categoryScrollTarget) {
+			if (Math.abs(categoryRow.scrollLeft - categoryScrollTarget.left) > 2) return;
+			activeCategory = categoryScrollTarget.id;
+			categoryScrollTarget = null;
+			if (categoryTargetTimer !== undefined) {
+				clearTimeout(categoryTargetTimer);
+				categoryTargetTimer = undefined;
+			}
+		}
+		const index = closestCategoryIndex();
+		const cat = categories[index % categories.length];
+		if (cat && cat.id !== activeCategory) activeCategory = cat.id;
+	}
+
+	function handleCategoryScroll() {
+		if (categoryScrollFrame !== undefined) cancelAnimationFrame(categoryScrollFrame);
+		categoryScrollFrame = requestAnimationFrame(() => {
+			categoryScrollFrame = undefined;
+			syncCategoryFromScroll();
+		});
+		if (categoryWrapTimer !== undefined) clearTimeout(categoryWrapTimer);
+		categoryWrapTimer = setTimeout(() => {
+			categoryWrapTimer = undefined;
+			normalizeCategoryScroll();
+		}, 140);
+	}
+
+	onMount(() => {
+		scrollCategoryTo(activeCategory, 'auto');
+		return () => {
+			if (categoryScrollFrame !== undefined) cancelAnimationFrame(categoryScrollFrame);
+			if (categoryWrapTimer !== undefined) clearTimeout(categoryWrapTimer);
+			if (categoryTargetTimer !== undefined) clearTimeout(categoryTargetTimer);
+		};
+	});
 
 	// Group trainings into 2-row x 2-column pages (4 cards each) for the horizontal scroller
 	const slides = $derived.by(() => {
@@ -128,15 +270,29 @@
 			<div class="section-head">
 				<h2>Categorias</h2>
 			</div>
-			<div class="category-row">
-				{#each categories as cat}
-					<button
-						class="category-chip {activeCategory === cat.id ? 'active' : ''}"
-						onclick={() => (activeCategory = cat.id)}
-					>
-						{cat.label}
-					</button>
-				{/each}
+			<div class="category-wrap">
+				<div
+					class="category-row"
+					role="group"
+					aria-label="Categorias de treino — role para escolher"
+					bind:this={categoryRow}
+					onscroll={handleCategoryScroll}
+				>
+					{#each categoryCopyIndices as copyIndex (copyIndex)}
+						{#each categories as cat (cat.id)}
+							<button
+								type="button"
+								class="category-chip {activeCategory === cat.id ? 'active' : ''}"
+								aria-pressed={activeCategory === cat.id}
+								aria-hidden={copyIndex !== CATEGORY_MIDDLE_COPY}
+								tabindex={copyIndex === CATEGORY_MIDDLE_COPY ? 0 : -1}
+								onclick={() => selectCategory(cat.id)}
+							>
+								{cat.label}
+							</button>
+						{/each}
+					{/each}
+				</div>
 			</div>
 		</section>
 
@@ -363,14 +519,55 @@
 		border-radius: var(--radius-pill);
 	}
 
-	/* Category chips */
+	/* Category chips: horizontal scroll picker with snap, like the rest timer */
+	.category-wrap {
+		position: relative;
+		overflow: hidden;
+		margin: 0 -4px;
+	}
+
+	.category-wrap::before,
+	.category-wrap::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 28px;
+		pointer-events: none;
+		z-index: 1;
+	}
+
+	.category-wrap::before {
+		left: 0;
+		background: linear-gradient(90deg, var(--bg), transparent);
+	}
+
+	.category-wrap::after {
+		right: 0;
+		background: linear-gradient(270deg, var(--bg), transparent);
+	}
+
 	.category-row {
 		display: flex;
-		flex-wrap: wrap;
+		align-items: center;
 		gap: 8px;
+		overflow-x: auto;
+		scroll-snap-type: x mandatory;
+		overscroll-behavior-x: contain;
+		scrollbar-width: none;
+		-webkit-overflow-scrolling: touch;
+		padding: 4px calc(50% - 36px);
+	}
+
+	.category-row::-webkit-scrollbar {
+		display: none;
 	}
 
 	.category-chip {
+		flex: 0 0 auto;
+		white-space: nowrap;
+		scroll-snap-align: center;
+		scroll-snap-stop: always;
 		border: 1px solid var(--border);
 		background: var(--surface);
 		color: var(--muted);
@@ -379,7 +576,15 @@
 		font-size: 13px;
 		font-weight: 600;
 		cursor: pointer;
-		transition: all 0.15s ease;
+		transition:
+			background 0.15s ease,
+			color 0.15s ease,
+			border-color 0.15s ease;
+	}
+
+	.category-chip:focus-visible {
+		outline: 2px solid var(--primary-dark);
+		outline-offset: 2px;
 	}
 
 	.category-chip:hover {
