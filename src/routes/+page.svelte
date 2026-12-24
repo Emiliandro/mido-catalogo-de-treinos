@@ -30,15 +30,40 @@
 		.map((id) => trainings.find((t) => t.id === id))
 		.filter((t): t is Training => Boolean(t));
 
-	function totalSets(t: Training) {
-		return t.exercises.reduce((sum, e) => sum + e.sets, 0);
+	const focusPatterns = ['push', 'pull', 'legs', 'full-body'] as const;
+	type FocusPattern = (typeof focusPatterns)[number];
+
+	let focusTab = $state<'week' | 'random'>('week');
+	let randomFocus = $state<Training[]>([]);
+
+	function patternOf(t: Training): FocusPattern | undefined {
+		return t.categories.find((c): c is FocusPattern =>
+			(focusPatterns as readonly string[]).includes(c)
+		);
 	}
 
 	function focusLabel(t: Training) {
-		const pattern = t.categories.find(
-			(c) => c === 'push' || c === 'pull' || c === 'legs' || c === 'full-body'
-		);
+		const pattern = patternOf(t);
 		return pattern ? categoryLabels[pattern] : planLabels[t.plan];
+	}
+
+	/** Picks one random training for each movement pattern (push, pull, legs, full body). */
+	function rollRandomFocus() {
+		randomFocus = focusPatterns.map((pattern) => {
+			const pool = trainings.filter((t) => patternOf(t) === pattern);
+			return pool[Math.floor(Math.random() * pool.length)];
+		});
+	}
+
+	function selectFocusTab(tab: 'week' | 'random') {
+		if (tab === 'random') rollRandomFocus();
+		focusTab = tab;
+	}
+
+	const focusItems = $derived(focusTab === 'week' ? weekFocus : randomFocus);
+
+	function totalSets(t: Training) {
+		return t.exercises.reduce((sum, e) => sum + e.sets, 0);
 	}
 </script>
 
@@ -51,10 +76,38 @@
 	<header class="page-header" aria-hidden="true"></header>
 
 	<div class="page-content">
-		<section class="promo" aria-labelledby="week-focus-title">
-			<h2 class="promo-title" id="week-focus-title">Foco da semana</h2>
-			<div class="week-list">
-				{#each weekFocus as training (training.id)}
+		<section class="promo" aria-label="Destaques de treino">
+			<div class="focus-tabs" role="tablist" aria-label="Foco da semana e treino aleatório">
+				<button
+					type="button"
+					role="tab"
+					id="focus-tab-week"
+					class="focus-tab {focusTab === 'week' ? 'active' : ''}"
+					aria-selected={focusTab === 'week'}
+					aria-controls="focus-panel"
+					onclick={() => selectFocusTab('week')}
+				>
+					Foco da semana
+				</button>
+				<button
+					type="button"
+					role="tab"
+					id="focus-tab-random"
+					class="focus-tab {focusTab === 'random' ? 'active' : ''}"
+					aria-selected={focusTab === 'random'}
+					aria-controls="focus-panel"
+					onclick={() => selectFocusTab('random')}
+				>
+					Treino aleatório
+				</button>
+			</div>
+			<div
+				class="week-list"
+				id="focus-panel"
+				role="tabpanel"
+				aria-labelledby={focusTab === 'week' ? 'focus-tab-week' : 'focus-tab-random'}
+			>
+				{#each focusItems as training (training.id)}
 					<a class="week-item" href={resolve('/training/[id]', { id: training.id })}>
 						<span class="week-icon {training.difficulty}"
 							><Icon name="dumbbell" size={18} /></span
@@ -157,12 +210,46 @@
 		box-shadow: var(--shadow-card);
 	}
 
-	.promo-title {
-		margin: 0 0 14px;
-		font-size: 20px;
-		font-weight: 600;
+	/* Tabs: Foco da semana / Treino aleatório */
+	.focus-tabs {
+		display: flex;
+		gap: 4px;
+		padding: 4px;
+		margin-bottom: 16px;
+		border-radius: var(--radius-pill);
+		background: rgba(255, 255, 255, 0.28);
+	}
+
+	.focus-tab {
+		flex: 1;
+		min-width: 0;
+		border: none;
+		border-radius: var(--radius-pill);
+		background: transparent;
 		color: #2b160f;
-		letter-spacing: -0.01em;
+		padding: 9px 8px;
+		font-size: 13px;
+		font-weight: 700;
+		line-height: 1.2;
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			background 0.15s ease,
+			box-shadow 0.15s ease;
+	}
+
+	.focus-tab:hover {
+		background: rgba(255, 255, 255, 0.3);
+	}
+
+	.focus-tab.active {
+		background: var(--surface);
+		box-shadow: var(--shadow-soft);
+	}
+
+	.focus-tab:focus-visible {
+		outline: 2px solid #2b160f;
+		outline-offset: 2px;
 	}
 
 	/* This week focus: 2x2 grid (four trainings) */
