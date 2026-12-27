@@ -10,7 +10,15 @@
 	const training = $derived(data.training);
 
 	const totalSets = $derived(training.exercises.reduce((sum, e) => sum + e.sets, 0));
-	const muscleGroups = $derived([...new Set(training.exercises.map((e) => e.muscle))]);
+
+	const hasShoulder = $derived(training.exercises.some((e) => e.muscle === 'Ombro'));
+	let extraDifficulty = $state(false);
+	const EXERCISE_LABEL_WITH_DIFFICULTY = 'Bíceps p. Ombro';
+	const muscleLabel = (muscle: string) =>
+		extraDifficulty && muscle === 'Ombro' ? EXERCISE_LABEL_WITH_DIFFICULTY : muscle;
+	const muscleGroups = $derived([
+		...new Set(training.exercises.map((e) => muscleLabel(e.muscle)))
+	]);
 
 	/** Completed sets per exercise — each '+' tap marks one more set as done. */
 	let doneSets = $state<number[]>(data.training.exercises.map(() => 0));
@@ -26,7 +34,6 @@
 	let restRemaining = $state(0);
 	let restTimer: ReturnType<typeof setInterval> | undefined;
 	let restPicker = $state<HTMLDivElement>();
-	let restCard = $state<HTMLElement>();
 	let restScrollFrame: number | undefined;
 	const restRunning = $derived(restRemaining > 0);
 	const restPct = $derived(restDuration ? (restRemaining / restDuration) * 100 : 0);
@@ -34,9 +41,8 @@
 		`${Math.floor(restRemaining / 60)}:${String(restRemaining % 60).padStart(2, '0')}`
 	);
 
-	/** Whether the main rest card is currently on screen; the floating timer covers it otherwise. */
-	let restCardVisible = $state(true);
-	const showFloatingTimer = $derived(restRunning && !restCardVisible);
+	/** The floating rest timer is the default presentation whenever a rest is running. */
+	const showFloatingTimer = $derived(restRunning);
 
 	/** Horizontal position of an option's center in the picker's scrollable content. */
 	function restOptionCenter(option: HTMLElement) {
@@ -95,16 +101,6 @@
 
 	onMount(() => {
 		scrollRestTo(restDuration, 'auto');
-
-		if (!restCard) return;
-		const observer = new IntersectionObserver(
-			([entry]) => {
-				restCardVisible = entry.isIntersecting;
-			},
-			{ threshold: 0.01 }
-		);
-		observer.observe(restCard);
-		return () => observer.disconnect();
 	});
 
 	function stopRestTimer() {
@@ -159,11 +155,11 @@
 	const STRETCH_SETS = 5;
 	const stretchOptions = [
 		{ id: 'prancha', name: 'Prancha' },
-		{ id: 'frog', name: 'Postura frog' },
-		{ id: 'cobra', name: 'Postura cobra' },
-		{ id: 'cat-cow', name: 'Cat-cow' },
-		{ id: 'knee-to-chest', name: 'Joelho no peito' },
-		{ id: 'child-pose', name: 'Postura da criança' }
+		{ id: 'frog', name: 'Sapo' },
+		{ id: 'cobra', name: 'Cobra' },
+		{ id: 'cat-cow', name: 'Gato-camelo' },
+		{ id: 'knee-to-chest', name: 'Joelho ao peito' },
+		{ id: 'child-pose', name: 'Criança' }
 	] as const;
 	let selectedStretches = $state<string[]>([]);
 	let stretchDone = $state<Record<string, number>>({});
@@ -259,7 +255,7 @@
 		const exerciseLines = training.exercises
 			.map((exercise, i) => {
 				const done = doneSets[i];
-				return done > 0 ? `${done}x ${exercise.muscle} |` : null;
+				return done > 0 ? `${done}x ${muscleLabel(exercise.muscle)} |` : null;
 			})
 			.filter((line): line is string => line !== null);
 
@@ -318,6 +314,7 @@
 
 	function resetChecklist() {
 		doneSets = training.exercises.map(() => 0);
+		extraDifficulty = false;
 		selectedStretches = [];
 		stretchDone = {};
 		dessertOpen = false;
@@ -413,6 +410,28 @@
 				</div>
 			</div>
 
+			{#if hasShoulder}
+				<button
+					type="button"
+					class="difficulty-toggle {extraDifficulty ? 'on' : ''}"
+					aria-pressed={extraDifficulty}
+					onclick={() => (extraDifficulty = !extraDifficulty)}
+				>
+					<span class="difficulty-icon" aria-hidden="true">
+						<Icon name={extraDifficulty ? 'check' : 'plus'} size={13} strokeWidth={3} />
+					</span>
+					<span class="difficulty-text">
+						<span class="difficulty-title">
+							{extraDifficulty ? 'Dificuldade adicionada' : 'Adicionar dificuldade'}
+						</span>
+						<span class="difficulty-sub">Troca Ombro por Bíceps p. Ombro</span>
+					</span>
+					<span class="difficulty-switch" aria-hidden="true">
+						<span class="difficulty-knob"></span>
+					</span>
+				</button>
+			{/if}
+
 			<button type="button" class="start-btn" onclick={startWorkout}>
 				<Icon name="play" size={18} />
 				{setsDone > 0 ? 'Reiniciar treino' : 'Iniciar treino'}
@@ -446,7 +465,7 @@
 				</div>
 			</div>
 
-			<div class="rest-card {restRunning ? 'running' : ''}" bind:this={restCard}>
+			<div class="rest-card {restRunning ? 'running' : ''}">
 				<div class="rest-head">
 					<span class="rest-title">
 						<Icon name="clock" size={15} />
@@ -510,7 +529,7 @@
 									<span class="exercise-index" aria-hidden="true"
 										>{String(i + 1).padStart(2, '0')}</span
 									>
-									<span class="exercise-name">{exercise.muscle}</span>
+									<span class="exercise-name">{muscleLabel(exercise.muscle)}</span>
 									{#if isDone}
 										<span class="done-badge">
 											<Icon name="check" size={11} strokeWidth={3} /> Feito
@@ -519,12 +538,12 @@
 										<span class="next-badge">Agora</span>
 									{/if}
 								</div>
-								<div class="set-progress" aria-label={`Séries de ${exercise.muscle}`}>
+								<div class="set-progress" aria-label={`Séries de ${muscleLabel(exercise.muscle)}`}>
 									{#each Array.from({ length: exercise.sets }) as _, s}
 										<button
 											type="button"
 											class="set-segment {s < completed ? 'on' : ''}"
-											aria-label={`Marcar ${s + 1} de ${exercise.sets} séries de ${exercise.muscle}`}
+											aria-label={`Marcar ${s + 1} de ${exercise.sets} séries de ${muscleLabel(exercise.muscle)}`}
 											aria-pressed={s < completed}
 											onclick={() => setExerciseSets(i, s + 1)}
 										></button>
@@ -532,11 +551,11 @@
 								</div>
 								<span class="exercise-meta">{completed} de {exercise.sets} séries</span>
 							</div>
-							<div class="stepper" role="group" aria-label={`Séries de ${exercise.muscle}`}>
+							<div class="stepper" role="group" aria-label={`Séries de ${muscleLabel(exercise.muscle)}`}>
 								<button
 									type="button"
 									class="stepper-btn"
-									aria-label={`Remover uma série concluída de ${exercise.muscle}`}
+									aria-label={`Remover uma série concluída de ${muscleLabel(exercise.muscle)}`}
 									disabled={completed === 0}
 									onclick={() => removeSet(i)}
 								>
@@ -549,8 +568,8 @@
 									type="button"
 									class="stepper-btn plus {isDone ? 'on' : ''}"
 									aria-label={isDone
-										? `${exercise.muscle} completo`
-										: `Concluir uma série de ${exercise.muscle}`}
+										? `${muscleLabel(exercise.muscle)} completo`
+										: `Concluir uma série de ${muscleLabel(exercise.muscle)}`}
 									disabled={isDone}
 									onclick={() => addSet(i)}
 								>
@@ -576,7 +595,7 @@
 						</span>
 					{/if}
 				</div>
-				<p class="dessert-sub">Alongamentos opcionais para fazer ao final do treino.</p>
+				<p class="dessert-sub">Alongamentos opcionais para fechar o treino com calma.</p>
 
 				{#if selectedStretches.length > 0}
 					<ol class="exercise-list stretch-list">
@@ -654,7 +673,7 @@
 
 				<button type="button" class="dessert-open" onclick={openDessert}>
 					<Icon name="sparkles" size={16} />
-					Adicionar alongamentos
+					Escolher alongamentos
 				</button>
 			</section>
 
@@ -734,7 +753,7 @@
 					<div>
 						<h2 id="dessert-modal-title">Sobremesa</h2>
 						<p class="modal-sub">
-							Escolha os alongamentos para o final do treino. Cada um entra com {STRETCH_SETS} séries.
+							Opcional: escolha os alongamentos para fechar o treino. Cada um leva {STRETCH_SETS} séries.
 						</p>
 					</div>
 					<button type="button" class="modal-close" aria-label="Fechar" onclick={closeDessert}>
@@ -754,11 +773,11 @@
 								<Icon name={active ? 'check' : 'plus'} size={14} strokeWidth={3} />
 							</span>
 							<span class="dessert-option-name">{stretch.name}</span>
-							<span class="dessert-option-state">{active ? 'Adicionado' : 'Adicionar'}</span>
+							<span class="dessert-option-state">{active ? 'Selecionado' : 'Selecionar'}</span>
 						</button>
 					{/each}
 				</div>
-				<button type="button" class="modal-done" onclick={closeDessert}>Concluir</button>
+				<button type="button" class="modal-done" onclick={closeDessert}>Pronto</button>
 			</div>
 		</div>
 	{/if}
@@ -1056,6 +1075,117 @@
 		color: var(--primary-dark);
 	}
 
+	.difficulty-toggle {
+		appearance: none;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		margin-top: 14px;
+		padding: 10px 12px;
+		text-align: left;
+		border: 1px solid var(--border);
+		border-radius: 14px;
+		background: color-mix(in srgb, var(--surface) 72%, var(--bg));
+		color: var(--text);
+		cursor: pointer;
+		transition:
+			background 0.18s ease,
+			border-color 0.18s ease,
+			box-shadow 0.18s ease;
+	}
+
+	.difficulty-toggle:hover {
+		border-color: var(--primary);
+	}
+
+	.difficulty-toggle.on {
+		border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+		background: linear-gradient(
+			135deg,
+			var(--surface) 0%,
+			color-mix(in srgb, var(--primary-light) 65%, var(--surface)) 100%
+		);
+		box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 14%, transparent);
+	}
+
+	.difficulty-toggle:focus-visible {
+		outline: 2px solid var(--primary-dark);
+		outline-offset: 2px;
+	}
+
+	.difficulty-icon {
+		width: 26px;
+		height: 26px;
+		flex-shrink: 0;
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		background: var(--primary-light);
+		color: var(--primary-dark);
+		transition:
+			background 0.18s ease,
+			color 0.18s ease;
+	}
+
+	.difficulty-toggle.on .difficulty-icon {
+		background: var(--primary);
+		color: #2b160f;
+	}
+
+	.difficulty-text {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+	}
+
+	.difficulty-title {
+		font-size: 12.5px;
+		font-weight: 700;
+		line-height: 1.25;
+		color: var(--text);
+	}
+
+	.difficulty-sub {
+		font-size: 11px;
+		line-height: 1.3;
+		color: var(--muted);
+	}
+
+	.difficulty-switch {
+		position: relative;
+		width: 38px;
+		height: 22px;
+		flex-shrink: 0;
+		border-radius: var(--radius-pill);
+		background: color-mix(in srgb, var(--muted) 22%, var(--surface));
+		box-shadow: inset 0 0 0 1px var(--border);
+		transition: background 0.18s ease;
+	}
+
+	.difficulty-knob {
+		position: absolute;
+		top: 3px;
+		left: 3px;
+		width: 16px;
+		height: 16px;
+		border-radius: 50%;
+		background: #fff;
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+		transition: transform 0.18s ease;
+	}
+
+	.difficulty-toggle.on .difficulty-switch {
+		background: var(--primary);
+		box-shadow: inset 0 0 0 1px var(--primary);
+	}
+
+	.difficulty-toggle.on .difficulty-knob {
+		transform: translateX(16px);
+	}
+
 	.start-btn {
 		display: flex;
 		align-items: center;
@@ -1063,7 +1193,7 @@
 		gap: 8px;
 		width: 100%;
 		min-height: 48px;
-		margin-top: 16px;
+		margin-top: 12px;
 		padding: 13px 20px;
 		border: none;
 		border-radius: var(--radius-pill);
@@ -1256,7 +1386,7 @@
 		transition: width 1s linear;
 	}
 
-	/* Floating rest timer shown while the main rest card is scrolled out of view */
+	/* Floating rest timer shown while a rest is running */
 	.page-content.has-float {
 		padding-bottom: 132px;
 	}
