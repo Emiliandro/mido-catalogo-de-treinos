@@ -11,7 +11,7 @@ export type FamilyId = 'full-body' | 'upper-body' | 'ppl' | 'body-part';
 
 export type CategoryId = PatternId | VolumeId | FamilyId;
 
-export type Muscle = 'Perna' | 'Costa' | 'Peito' | 'Ombro' | 'Tríceps' | 'Bíceps' | 'Antebraço';
+export type Muscle = 'Perna' | 'Costa' | 'Peito' | 'Ombro' | 'Tríceps' | 'Bíceps';
 
 export interface Exercise {
 	muscle: Muscle;
@@ -199,8 +199,7 @@ const rawTrainings: RawTraining[] = [
 			['Perna', 4],
 			['Costa', 4],
 			['Ombro', 4],
-			['Bíceps', 3],
-			['Antebraço', 4]
+			['Bíceps', 3]
 		])
 	},
 	{
@@ -539,7 +538,6 @@ const PATTERN_BY_MUSCLE: Record<Muscle, 'push' | 'pull' | 'legs'> = {
 	Tríceps: 'push',
 	Costa: 'pull',
 	Bíceps: 'pull',
-	Antebraço: 'pull',
 	Perna: 'legs'
 };
 
