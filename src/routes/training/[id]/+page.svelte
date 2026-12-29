@@ -9,10 +9,21 @@
 
 	const training = $derived(data.training);
 
-	const totalSets = $derived(training.exercises.reduce((sum, e) => sum + e.sets, 0));
-
 	const hasShoulder = $derived(training.exercises.some((e) => e.muscle === 'Ombro'));
 	let extraDifficulty = $state(false);
+	let circuitRounds = $state<1 | 2 | 3>(1);
+	const circuitChoices = [1, 2, 3] as const;
+	/** Workout checklist: each circuit round appends a copy of all exercises. */
+	const workoutExercises = $derived(
+		Array.from({ length: circuitRounds }, (_, round) =>
+			training.exercises.map((exercise, exerciseIndex) => ({
+				...exercise,
+				key: `${round}-${exerciseIndex}`,
+				round: round + 1
+			}))
+		).flat()
+	);
+	const totalSets = $derived(workoutExercises.reduce((sum, e) => sum + e.sets, 0));
 	const EXERCISE_LABEL_WITH_DIFFICULTY = 'Bíceps p. Ombro';
 	const muscleLabel = (muscle: string) =>
 		extraDifficulty && muscle === 'Ombro' ? EXERCISE_LABEL_WITH_DIFFICULTY : muscle;
@@ -20,17 +31,17 @@
 		...new Set(training.exercises.map((e) => muscleLabel(e.muscle)))
 	]);
 
-	/** Completed sets per exercise — each '+' tap marks one more set as done. */
+	/** Completed sets per exercise copy — each '+' tap marks one more set as done. */
 	let doneSets = $state<number[]>(data.training.exercises.map(() => 0));
 	const setsDone = $derived(doneSets.reduce((sum, n) => sum + n, 0));
 	const progressPct = $derived(totalSets ? (setsDone / totalSets) * 100 : 0);
 	const allDone = $derived(totalSets > 0 && setsDone === totalSets);
 	const nextExerciseIndex = $derived(
-		allDone ? -1 : doneSets.findIndex((n, i) => n < training.exercises[i].sets)
+		allDone ? -1 : doneSets.findIndex((n, i) => n < (workoutExercises[i]?.sets ?? 0))
 	);
 
-	const restOptions = [15, 30, 45, 60, 90] as const;
-	let restDuration = $state<number>(60);
+	const restOptions = [10, 15, 30, 45, 60, 90, 120] as const;
+	let restDuration = $state<number>(30);
 	let restRemaining = $state(0);
 	let restTimer: ReturnType<typeof setInterval> | undefined;
 	let restPicker = $state<HTMLDivElement>();
@@ -131,7 +142,7 @@
 
 	function addSet(exerciseIndex: number) {
 		const before = doneSets[exerciseIndex];
-		doneSets[exerciseIndex] = Math.min(training.exercises[exerciseIndex].sets, before + 1);
+		doneSets[exerciseIndex] = Math.min(workoutExercises[exerciseIndex].sets, before + 1);
 		// A completed set automatically starts the rest timer (unless that was the last set overall)
 		if (doneSets[exerciseIndex] > before && !allDone) startRestTimer();
 	}
@@ -140,10 +151,19 @@
 		doneSets[exerciseIndex] = Math.max(0, doneSets[exerciseIndex] - 1);
 	}
 
+	/** Switches the circuit copies (1x = off, 2x, 3x), keeping completed sets per copy. */
+	function selectCircuit(rounds: 1 | 2 | 3) {
+		if (rounds === circuitRounds) return;
+		const total = training.exercises.length * rounds;
+		const nextDone = Array.from({ length: total }, (_, i) => doneSets[i] ?? 0);
+		circuitRounds = rounds;
+		doneSets = nextDone;
+	}
+
 	/** Jump straight to a set count when tapping a progress segment. */
 	function setExerciseSets(exerciseIndex: number, count: number) {
 		const before = doneSets[exerciseIndex];
-		const max = training.exercises[exerciseIndex].sets;
+		const max = workoutExercises[exerciseIndex].sets;
 		const next = Math.max(0, Math.min(max, count));
 		if (next === before) return;
 		const totalBefore = setsDone;
@@ -151,18 +171,21 @@
 		if (next > before && totalBefore - before + next < totalSets) startRestTimer();
 	}
 
-	/** Optional post-workout stretches picked by the user ("Sobremesa"). */
+	/** Optional post-workout stretches picked by the user ("Adicional"). */
 	const STRETCH_SETS = 5;
 	const stretchOptions = [
 		{ id: 'prancha', name: 'Prancha' },
-		{ id: 'frog', name: 'Sapo' },
 		{ id: 'cobra', name: 'Cobra' },
-		{ id: 'cat-cow', name: 'Gato-camelo' },
-		{ id: 'knee-to-chest', name: 'Joelho ao peito' },
-		{ id: 'child-pose', name: 'Criança' }
+		{ id: 'cat-cow', name: 'Gato-camelo' }
 	] as const;
 	let selectedStretches = $state<string[]>([]);
 	let stretchDone = $state<Record<string, number>>({});
+
+	/** Body parts already present in the workout that can be repeated as an extra. */
+	const REPEAT_SETS = 5;
+	const repeatOptions = $derived([...new Set(training.exercises.map((e) => e.muscle))]);
+	let selectedRepeats = $state<string[]>([]);
+	let repeatDone = $state<Record<string, number>>({});
 	let dessertOpen = $state(false);
 	let dessertModal = $state<HTMLDivElement>();
 
@@ -172,6 +195,12 @@
 	const allStretchesDone = $derived(
 		selectedStretches.length > 0 &&
 			stretchesDone === selectedStretches.length * STRETCH_SETS
+	);
+	const repeatsDone = $derived(
+		selectedRepeats.reduce((sum, muscle) => sum + (repeatDone[muscle] ?? 0), 0)
+	);
+	const allRepeatsDone = $derived(
+		selectedRepeats.length > 0 && repeatsDone === selectedRepeats.length * REPEAT_SETS
 	);
 
 	function openDessert() {
@@ -215,6 +244,39 @@
 		if (next > before) startRestTimer();
 	}
 
+	function toggleRepeat(muscle: string) {
+		if (selectedRepeats.includes(muscle)) {
+			selectedRepeats = selectedRepeats.filter((item) => item !== muscle);
+			const nextDone = { ...repeatDone };
+			delete nextDone[muscle];
+			repeatDone = nextDone;
+		} else {
+			selectedRepeats = [...selectedRepeats, muscle];
+			repeatDone = { ...repeatDone, [muscle]: 0 };
+		}
+	}
+
+	function addRepeatSet(muscle: string) {
+		const before = repeatDone[muscle] ?? 0;
+		if (before >= REPEAT_SETS) return;
+		repeatDone = { ...repeatDone, [muscle]: before + 1 };
+		startRestTimer();
+	}
+
+	function removeRepeatSet(muscle: string) {
+		const before = repeatDone[muscle] ?? 0;
+		if (before <= 0) return;
+		repeatDone = { ...repeatDone, [muscle]: before - 1 };
+	}
+
+	function setRepeatSets(muscle: string, count: number) {
+		const before = repeatDone[muscle] ?? 0;
+		const next = Math.max(0, Math.min(REPEAT_SETS, count));
+		if (next === before) return;
+		repeatDone = { ...repeatDone, [muscle]: next };
+		if (next > before) startRestTimer();
+	}
+
 	const workoutSummary = $derived(buildWorkoutText());
 
 	function openPrint() {
@@ -252,20 +314,29 @@
 		const now = new Date();
 		const date = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
 
-		const exerciseLines = training.exercises
+		const exerciseLines = workoutExercises
 			.map((exercise, i) => {
 				const done = doneSets[i];
 				return done > 0 ? `${done}x ${muscleLabel(exercise.muscle)} |` : null;
 			})
 			.filter((line): line is string => line !== null);
 
-		const bonusLines = selectedStretches
+		const stretchLines = selectedStretches
 			.map((id) => {
 				const done = stretchDone[id] ?? 0;
 				const stretch = stretchOptions.find((item) => item.id === id);
 				return done > 0 && stretch ? `${done}x ${stretch.name}` : null;
 			})
 			.filter((line): line is string => line !== null);
+
+		const repeatLines = selectedRepeats
+			.map((muscle) => {
+				const done = repeatDone[muscle] ?? 0;
+				return done > 0 ? `${done}x ${muscleLabel(muscle)} (repetir)` : null;
+			})
+			.filter((line): line is string => line !== null);
+
+		const bonusLines = [...stretchLines, ...repeatLines];
 
 		let text = `${date}\n\nTreino:\n${exerciseLines.join('\n')}`;
 		text += `\n\nBônus:`;
@@ -315,8 +386,11 @@
 	function resetChecklist() {
 		doneSets = training.exercises.map(() => 0);
 		extraDifficulty = false;
+		circuitRounds = 1;
 		selectedStretches = [];
 		stretchDone = {};
+		selectedRepeats = [];
+		repeatDone = {};
 		dessertOpen = false;
 		printOpen = false;
 		copyState = 'idle';
@@ -389,7 +463,7 @@
 					<Icon name="grid" size={18} />
 					<div>
 						<p class="stat-label">Exercícios</p>
-						<p class="stat-value">{training.exercises.length}</p>
+						<p class="stat-value">{workoutExercises.length}</p>
 					</div>
 				</div>
 				<div class="stat">
@@ -432,6 +506,34 @@
 				</button>
 			{/if}
 
+			<div class="circuit-card {circuitRounds > 1 ? 'on' : ''}">
+				<div class="circuit-head">
+					<span class="difficulty-icon" aria-hidden="true">
+						<Icon name="layers" size={13} strokeWidth={3} />
+					</span>
+					<span class="difficulty-text">
+						<span class="difficulty-title">Circuito</span>
+						<span class="difficulty-sub">
+							{circuitRounds > 1
+								? `Treino repetido ${circuitRounds}x`
+								: 'Refaça o treino 2x ou 3x'}
+						</span>
+					</span>
+				</div>
+				<div class="circuit-options" role="group" aria-label="Repetições do circuito">
+					{#each circuitChoices as rounds}
+						<button
+							type="button"
+							class="circuit-option {circuitRounds === rounds ? 'on' : ''}"
+							aria-pressed={circuitRounds === rounds}
+							onclick={() => selectCircuit(rounds)}
+						>
+							{rounds === 1 ? 'Off' : `${rounds}x`}
+						</button>
+					{/each}
+				</div>
+			</div>
+
 			<button type="button" class="start-btn" onclick={startWorkout}>
 				<Icon name="play" size={18} />
 				{setsDone > 0 ? 'Reiniciar treino' : 'Iniciar treino'}
@@ -448,7 +550,11 @@
 				<div class="progress-head">
 					<div class="progress-info">
 						<span class="progress-title">Progresso do treino</span>
-						<p class="progress-caption">{setsDone} de {totalSets} séries concluídas</p>
+						<p class="progress-caption">
+							{setsDone} de {totalSets} séries concluídas{circuitRounds > 1
+								? ` · Circuito ${circuitRounds}x`
+								: ''}
+						</p>
 					</div>
 					<span class="progress-pct">{Math.round(progressPct)}%</span>
 				</div>
@@ -515,9 +621,10 @@
 			</div>
 
 			<ol class="exercise-list">
-				{#each training.exercises as exercise, i (i)}
+				{#each workoutExercises as exercise, i (exercise.key)}
 					{@const completed = doneSets[i]}
-					{@const isDone = completed === exercise.sets}
+					{@const exerciseSets = exercise.sets}
+					{@const isDone = completed === exerciseSets}
 					<li
 						class="exercise-item {isDone ? 'done' : ''} {i === nextExerciseIndex && !isDone
 							? 'next'
@@ -530,6 +637,11 @@
 										>{String(i + 1).padStart(2, '0')}</span
 									>
 									<span class="exercise-name">{muscleLabel(exercise.muscle)}</span>
+									{#if circuitRounds > 1}
+										<span class="circuit-stage-badge">
+											Etapa {exercise.round} de {circuitRounds}
+										</span>
+									{/if}
 									{#if isDone}
 										<span class="done-badge">
 											<Icon name="check" size={11} strokeWidth={3} /> Feito
@@ -539,17 +651,17 @@
 									{/if}
 								</div>
 								<div class="set-progress" aria-label={`Séries de ${muscleLabel(exercise.muscle)}`}>
-									{#each Array.from({ length: exercise.sets }) as _, s}
+									{#each Array.from({ length: exerciseSets }) as _, s}
 										<button
 											type="button"
 											class="set-segment {s < completed ? 'on' : ''}"
-											aria-label={`Marcar ${s + 1} de ${exercise.sets} séries de ${muscleLabel(exercise.muscle)}`}
+											aria-label={`Marcar ${s + 1} de ${exerciseSets} séries de ${muscleLabel(exercise.muscle)}`}
 											aria-pressed={s < completed}
 											onclick={() => setExerciseSets(i, s + 1)}
 										></button>
 									{/each}
 								</div>
-								<span class="exercise-meta">{completed} de {exercise.sets} séries</span>
+								<span class="exercise-meta">{completed} de {exerciseSets} séries</span>
 							</div>
 							<div class="stepper" role="group" aria-label={`Séries de ${muscleLabel(exercise.muscle)}`}>
 								<button
@@ -561,8 +673,8 @@
 								>
 									<Icon name="minus" size={16} strokeWidth={3} />
 								</button>
-								<span class="set-count" aria-label="{completed} de {exercise.sets} séries concluídas"
-									>{completed}<small>/{exercise.sets}</small></span
+								<span class="set-count" aria-label="{completed} de {exerciseSets} séries concluídas"
+									>{completed}<small>/{exerciseSets}</small></span
 								>
 								<button
 									type="button"
@@ -587,93 +699,193 @@
 						<span class="dessert-title-icon" aria-hidden="true">
 							<Icon name="sparkles" size={14} />
 						</span>
-						Sobremesa
+						Adicional
 					</h2>
+				</div>
+
+				<div class="additional-group">
+					<div class="additional-group-head">
+						<h3 class="additional-subtitle">
+							<span class="additional-subtitle-icon" aria-hidden="true">
+								<Icon name="sparkles" size={12} />
+							</span>
+							Alongamentos
+						</h3>
+						{#if selectedStretches.length > 0}
+							<span class="dessert-count">
+								{stretchesDone} de {selectedStretches.length * STRETCH_SETS} séries
+							</span>
+						{/if}
+					</div>
+					<p class="dessert-sub">Alongamentos opcionais para fechar o treino com calma.</p>
+
 					{#if selectedStretches.length > 0}
-						<span class="dessert-count">
-							{stretchesDone} de {selectedStretches.length * STRETCH_SETS} séries
-						</span>
+						<ol class="exercise-list stretch-list">
+							{#each selectedStretches as id, i (id)}
+								{@const stretch = stretchOptions.find((item) => item.id === id)}
+								{#if stretch}
+									{@const completed = stretchDone[id] ?? 0}
+									{@const isDone = completed === STRETCH_SETS}
+									<li class="exercise-item {isDone ? 'done' : ''}">
+										<div class="exercise-row">
+											<div class="exercise-body">
+												<div class="exercise-heading">
+													<span class="exercise-index" aria-hidden="true"
+														>S{String(i + 1).padStart(2, '0')}</span
+													>
+													<span class="exercise-name">{stretch.name}</span>
+													{#if isDone}
+														<span class="done-badge">
+															<Icon name="check" size={11} strokeWidth={3} /> Feito
+														</span>
+													{/if}
+												</div>
+												<div class="set-progress" aria-label={`Séries de ${stretch.name}`}>
+													{#each Array.from({ length: STRETCH_SETS }) as _, s}
+														<button
+															type="button"
+															class="set-segment {s < completed ? 'on' : ''}"
+															aria-label={`Marcar ${s + 1} de ${STRETCH_SETS} séries de ${stretch.name}`}
+															aria-pressed={s < completed}
+															onclick={() => setStretchSets(id, s + 1)}
+														></button>
+													{/each}
+												</div>
+												<span class="exercise-meta">{completed} de {STRETCH_SETS} séries</span>
+											</div>
+											<div class="stepper" role="group" aria-label={`Séries de ${stretch.name}`}>
+												<button
+													type="button"
+													class="stepper-btn"
+													aria-label={`Remover uma série de ${stretch.name}`}
+													disabled={completed === 0}
+													onclick={() => removeStretchSet(id)}
+												>
+													<Icon name="minus" size={16} strokeWidth={3} />
+												</button>
+												<span
+													class="set-count"
+													aria-label="{completed} de {STRETCH_SETS} séries concluídas"
+													>{completed}<small>/{STRETCH_SETS}</small></span
+												>
+												<button
+													type="button"
+													class="stepper-btn plus {isDone ? 'on' : ''}"
+													aria-label={isDone
+														? `${stretch.name} completo`
+														: `Concluir uma série de ${stretch.name}`}
+													disabled={isDone}
+													onclick={() => addStretchSet(id)}
+												>
+													<Icon name={isDone ? 'check' : 'plus'} size={16} strokeWidth={3} />
+												</button>
+											</div>
+										</div>
+									</li>
+								{/if}
+							{/each}
+						</ol>
+						{#if allStretchesDone}
+							<p class="complete-note">
+								<Icon name="check" size={15} strokeWidth={3} />
+								Alongamentos completos — bom alongamento!
+							</p>
+						{/if}
 					{/if}
 				</div>
-				<p class="dessert-sub">Alongamentos opcionais para fechar o treino com calma.</p>
 
-				{#if selectedStretches.length > 0}
-					<ol class="exercise-list stretch-list">
-						{#each selectedStretches as id, i (id)}
-							{@const stretch = stretchOptions.find((item) => item.id === id)}
-							{#if stretch}
-								{@const completed = stretchDone[id] ?? 0}
-								{@const isDone = completed === STRETCH_SETS}
+				<div class="additional-group">
+					<div class="additional-group-head">
+						<h3 class="additional-subtitle">
+							<span class="additional-subtitle-icon" aria-hidden="true">
+								<Icon name="dumbbell" size={12} />
+							</span>
+							Repetir
+						</h3>
+						{#if selectedRepeats.length > 0}
+							<span class="dessert-count">
+								{repeatsDone} de {selectedRepeats.length * REPEAT_SETS} séries
+							</span>
+						{/if}
+					</div>
+					<p class="dessert-sub">Repita uma parte do corpo presente no treino.</p>
+
+					{#if selectedRepeats.length > 0}
+						<ol class="exercise-list stretch-list">
+							{#each selectedRepeats as muscle, i (muscle)}
+								{@const name = muscleLabel(muscle)}
+								{@const completed = repeatDone[muscle] ?? 0}
+								{@const isDone = completed === REPEAT_SETS}
 								<li class="exercise-item {isDone ? 'done' : ''}">
 									<div class="exercise-row">
 										<div class="exercise-body">
 											<div class="exercise-heading">
 												<span class="exercise-index" aria-hidden="true"
-													>S{String(i + 1).padStart(2, '0')}</span
+													>R{String(i + 1).padStart(2, '0')}</span
 												>
-												<span class="exercise-name">{stretch.name}</span>
+												<span class="exercise-name">{name}</span>
 												{#if isDone}
 													<span class="done-badge">
 														<Icon name="check" size={11} strokeWidth={3} /> Feito
 													</span>
 												{/if}
 											</div>
-											<div class="set-progress" aria-label={`Séries de ${stretch.name}`}>
-												{#each Array.from({ length: STRETCH_SETS }) as _, s}
+											<div class="set-progress" aria-label={`Séries de ${name}`}>
+												{#each Array.from({ length: REPEAT_SETS }) as _, s}
 													<button
 														type="button"
 														class="set-segment {s < completed ? 'on' : ''}"
-														aria-label={`Marcar ${s + 1} de ${STRETCH_SETS} séries de ${stretch.name}`}
+														aria-label={`Marcar ${s + 1} de ${REPEAT_SETS} séries de ${name}`}
 														aria-pressed={s < completed}
-														onclick={() => setStretchSets(id, s + 1)}
+														onclick={() => setRepeatSets(muscle, s + 1)}
 													></button>
 												{/each}
 											</div>
-											<span class="exercise-meta">{completed} de {STRETCH_SETS} séries</span>
+											<span class="exercise-meta">{completed} de {REPEAT_SETS} séries</span>
 										</div>
-										<div class="stepper" role="group" aria-label={`Séries de ${stretch.name}`}>
+										<div class="stepper" role="group" aria-label={`Séries de ${name}`}>
 											<button
 												type="button"
 												class="stepper-btn"
-												aria-label={`Remover uma série de ${stretch.name}`}
+												aria-label={`Remover uma série de ${name}`}
 												disabled={completed === 0}
-												onclick={() => removeStretchSet(id)}
+												onclick={() => removeRepeatSet(muscle)}
 											>
 												<Icon name="minus" size={16} strokeWidth={3} />
 											</button>
 											<span
 												class="set-count"
-												aria-label="{completed} de {STRETCH_SETS} séries concluídas"
-												>{completed}<small>/{STRETCH_SETS}</small></span
+												aria-label="{completed} de {REPEAT_SETS} séries concluídas"
+												>{completed}<small>/{REPEAT_SETS}</small></span
 											>
 											<button
 												type="button"
 												class="stepper-btn plus {isDone ? 'on' : ''}"
 												aria-label={isDone
-													? `${stretch.name} completo`
-													: `Concluir uma série de ${stretch.name}`}
+													? `${name} completo`
+													: `Concluir uma série de ${name}`}
 												disabled={isDone}
-												onclick={() => addStretchSet(id)}
+												onclick={() => addRepeatSet(muscle)}
 											>
 												<Icon name={isDone ? 'check' : 'plus'} size={16} strokeWidth={3} />
 											</button>
 										</div>
 									</div>
 								</li>
-							{/if}
-						{/each}
-					</ol>
-					{#if allStretchesDone}
-						<p class="complete-note">
-							<Icon name="check" size={15} strokeWidth={3} />
-							Sobremesa completa — bom alongamento!
-						</p>
+							{/each}
+						</ol>
+						{#if allRepeatsDone}
+							<p class="complete-note">
+								<Icon name="check" size={15} strokeWidth={3} />
+								Repetir completo — boa repetição!
+							</p>
+						{/if}
 					{/if}
-				{/if}
+				</div>
 
 				<button type="button" class="dessert-open" onclick={openDessert}>
 					<Icon name="sparkles" size={16} />
-					Escolher alongamentos
+					Escolher adicionais
 				</button>
 			</section>
 
@@ -684,7 +896,7 @@
 				</p>
 			{/if}
 
-			{#if setsDone > 0 || selectedStretches.length > 0}
+			{#if setsDone > 0 || selectedStretches.length > 0 || selectedRepeats.length > 0}
 				<div class="checklist-actions">
 					<button type="button" class="print-btn" onclick={openPrint}>
 						<Icon name="printer" size={14} strokeWidth={2.5} />
@@ -738,7 +950,7 @@
 			<button
 				type="button"
 				class="modal-backdrop"
-				aria-label="Fechar sobremesa"
+				aria-label="Fechar adicional"
 				onclick={closeDessert}
 			></button>
 			<div
@@ -751,15 +963,16 @@
 			>
 				<div class="modal-head">
 					<div>
-						<h2 id="dessert-modal-title">Sobremesa</h2>
+						<h2 id="dessert-modal-title">Adicional</h2>
 						<p class="modal-sub">
-							Opcional: escolha os alongamentos para fechar o treino. Cada um leva {STRETCH_SETS} séries.
+							Opcional: escolha alongamentos e partes do corpo para repetir. Cada um leva {STRETCH_SETS} séries.
 						</p>
 					</div>
 					<button type="button" class="modal-close" aria-label="Fechar" onclick={closeDessert}>
 						<Icon name="x" size={18} strokeWidth={2.5} />
 					</button>
 				</div>
+				<h3 class="modal-section-title">Alongamentos</h3>
 				<div class="dessert-options">
 					{#each stretchOptions as stretch (stretch.id)}
 						{@const active = selectedStretches.includes(stretch.id)}
@@ -773,6 +986,25 @@
 								<Icon name={active ? 'check' : 'plus'} size={14} strokeWidth={3} />
 							</span>
 							<span class="dessert-option-name">{stretch.name}</span>
+							<span class="dessert-option-state">{active ? 'Selecionado' : 'Selecionar'}</span>
+						</button>
+					{/each}
+				</div>
+				<h3 class="modal-section-title">Repetir</h3>
+				<p class="modal-section-hint">Adicione uma parte do corpo presente no treino.</p>
+				<div class="dessert-options">
+					{#each repeatOptions as muscle (muscle)}
+						{@const active = selectedRepeats.includes(muscle)}
+						<button
+							type="button"
+							class="dessert-option {active ? 'active' : ''}"
+							aria-pressed={active}
+							onclick={() => toggleRepeat(muscle)}
+						>
+							<span class="dessert-option-icon">
+								<Icon name={active ? 'check' : 'plus'} size={14} strokeWidth={3} />
+							</span>
+							<span class="dessert-option-name">{muscleLabel(muscle)}</span>
 							<span class="dessert-option-state">{active ? 'Selecionado' : 'Selecionar'}</span>
 						</button>
 					{/each}
@@ -1184,6 +1416,89 @@
 
 	.difficulty-toggle.on .difficulty-knob {
 		transform: translateX(16px);
+	}
+
+	.circuit-card {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin-top: 10px;
+		padding: 10px 12px;
+		border: 1px solid var(--border);
+		border-radius: 14px;
+		background: color-mix(in srgb, var(--surface) 72%, var(--bg));
+		transition:
+			background 0.18s ease,
+			border-color 0.18s ease,
+			box-shadow 0.18s ease;
+	}
+
+	.difficulty-toggle + .circuit-card {
+		margin-top: 10px;
+	}
+
+	.circuit-card.on {
+		border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+		background: linear-gradient(
+			135deg,
+			var(--surface) 0%,
+			color-mix(in srgb, var(--primary-light) 65%, var(--surface)) 100%
+		);
+		box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 14%, transparent);
+	}
+
+	.circuit-head {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.circuit-card.on .difficulty-icon {
+		background: var(--primary);
+		color: #2b160f;
+	}
+
+	.circuit-options {
+		display: inline-flex;
+		gap: 4px;
+		padding: 3px;
+		border-radius: var(--radius-pill);
+		background: color-mix(in srgb, var(--surface) 80%, var(--bg));
+		border: 1px solid var(--border);
+	}
+
+	.circuit-option {
+		appearance: none;
+		min-width: 42px;
+		padding: 7px 12px;
+		border: none;
+		border-radius: var(--radius-pill);
+		background: transparent;
+		color: var(--muted);
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 1;
+		cursor: pointer;
+		transition:
+			background 0.15s ease,
+			color 0.15s ease;
+	}
+
+	.circuit-option:hover {
+		color: var(--primary-dark);
+	}
+
+	.circuit-option.on {
+		background: var(--primary);
+		color: #2b160f;
+	}
+
+	.circuit-option:focus-visible {
+		outline: 2px solid var(--primary-dark);
+		outline-offset: 2px;
 	}
 
 	.start-btn {
@@ -1677,7 +1992,8 @@
 	}
 
 	.done-badge,
-	.next-badge {
+	.next-badge,
+	.circuit-stage-badge {
 		display: inline-flex;
 		align-items: center;
 		gap: 3px;
@@ -1698,6 +2014,11 @@
 	.next-badge {
 		background: var(--primary-light);
 		color: var(--primary-dark);
+	}
+
+	.circuit-stage-badge {
+		background: var(--blue-light);
+		color: var(--blue-dark);
 	}
 
 	/* Interactive segmented progress: tap a segment to jump to that set */
@@ -1828,7 +2149,7 @@
 		color: var(--muted);
 	}
 
-	/* Sobremesa: optional stretches chosen by the user */
+	/* Adicional: optional stretches chosen by the user */
 	.dessert-section {
 		margin-top: 22px;
 		padding: 16px;
@@ -1877,6 +2198,50 @@
 		color: var(--muted);
 	}
 
+	.additional-group {
+		padding-top: 12px;
+		margin-top: 12px;
+		border-top: 1px solid var(--border);
+	}
+
+	.additional-group:first-of-type {
+		padding-top: 0;
+		margin-top: 0;
+		border-top: none;
+	}
+
+	.additional-group-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		margin-bottom: 8px;
+	}
+
+	.additional-subtitle {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0;
+		font-size: 14px;
+		font-weight: 700;
+		color: var(--text);
+	}
+
+	.additional-subtitle-icon {
+		width: 24px;
+		height: 24px;
+		display: grid;
+		place-items: center;
+		border-radius: 8px;
+		background: var(--primary-light);
+		color: var(--primary-dark);
+	}
+
+	.additional-group .dessert-sub {
+		margin: 0 0 10px;
+	}
+
 	.dessert-open {
 		display: flex;
 		align-items: center;
@@ -1909,7 +2274,7 @@
 		outline-offset: 2px;
 	}
 
-	/* Sobremesa popup */
+	/* Adicional popup */
 	.modal-layer {
 		position: fixed;
 		inset: 0;
@@ -1973,6 +2338,27 @@
 
 	.modal-sub {
 		margin: 0;
+		font-size: 12px;
+		line-height: 1.35;
+		color: var(--muted);
+	}
+
+	.modal-section-title {
+		margin: 0 0 10px;
+		font-size: 13px;
+		font-weight: 700;
+		letter-spacing: 0.01em;
+		color: var(--text);
+	}
+
+	.modal-section-title:not(:first-of-type) {
+		padding-top: 14px;
+		margin-top: 2px;
+		border-top: 1px solid var(--border);
+	}
+
+	.modal-section-hint {
+		margin: -6px 0 10px;
 		font-size: 12px;
 		line-height: 1.35;
 		color: var(--muted);
