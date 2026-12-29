@@ -529,6 +529,77 @@ const rawTrainings: RawTraining[] = [
 			['Ombro', 3],
 			['Perna', 4]
 		])
+	},
+
+	// ---- Custom (A–E)
+	{
+		id: 'treino-a',
+		title: 'Libra',
+		plan: 'full-body',
+		option: 4,
+		exercises: ex([
+			['Perna', 3],
+			['Perna', 3],
+			['Ombro', 4],
+			['Peito', 4],
+			['Costa', 3]
+		])
+	},
+	{
+		id: 'treino-b',
+		title: 'Aquarius',
+		plan: 'superior',
+		option: 6,
+		exercises: ex([
+			['Ombro', 3],
+			['Peito', 3],
+			['Ombro', 3],
+			['Peito', 3],
+			['Tríceps', 4],
+			['Tríceps', 4]
+		])
+	},
+	{
+		id: 'treino-c',
+		title: 'Serpens',
+		plan: 'full-body',
+		option: 5,
+		exercises: ex([
+			['Perna', 3],
+			['Ombro', 4],
+			['Peito', 3],
+			['Costa', 4],
+			['Ombro', 4],
+			['Peito', 3],
+			['Ombro', 4],
+			['Peito', 3]
+		])
+	},
+	{
+		id: 'treino-d',
+		title: 'Capricornus',
+		plan: 'full-body',
+		option: 6,
+		exercises: ex([
+			['Costa', 5],
+			['Ombro', 5],
+			['Peito', 5],
+			['Perna', 5],
+			['Perna', 5]
+		])
+	},
+	{
+		id: 'treino-e',
+		title: 'Monoceros',
+		plan: 'perna',
+		option: 7,
+		exercises: ex([
+			['Perna', 5],
+			['Perna', 5],
+			['Perna', 4],
+			['Perna', 4],
+			['Perna', 5]
+		])
 	}
 ];
 
